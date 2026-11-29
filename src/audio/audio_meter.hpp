@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include "focus_spectrum.hpp"
@@ -24,13 +25,33 @@ class AudioMeter {
     Ptr<IAudioClient> client;
     Ptr<IAudioCaptureClient> capture;
     std::array<double, 2> low{}, body{};
-    bool open() {
-        HRESULT hr{}; Ptr<IUnknown> device;
-        if (FAILED(op->GetActivateResult(&hr, &device)) || FAILED(hr) || FAILED(device.As(&client))) return false;
+    std::chrono::steady_clock::time_point openDeadline{};
+    bool configure() {
         WAVEFORMATEX fmt{WAVE_FORMAT_PCM, 2, 48000, 192000, 4, 16, 0};
         return SUCCEEDED(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK |
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, 2000000, 0, &fmt, nullptr)) &&
             SUCCEEDED(client->GetService(IID_PPV_ARGS(&capture))) && SUCCEEDED(client->Start());
+    }
+    // Per-process capture is the accurate signal, but some Windows builds refuse
+    // the activation (ERROR_FILE_NOT_FOUND). Fall back to the default render
+    // endpoint there: same mixer format, still never a microphone.
+    bool openSystem() {
+        Ptr<IMMDeviceEnumerator> devices;
+        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices)))) return false;
+        Ptr<IMMDevice> endpoint;
+        if (FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint))) return false;
+        if (FAILED(endpoint->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                      reinterpret_cast<void**>(client.GetAddressOf())))) return false;
+        return configure();
+    }
+    bool open() {
+        if (op) {
+            HRESULT hr{}; Ptr<IUnknown> device;
+            if (SUCCEEDED(op->GetActivateResult(&hr, &device)) && SUCCEEDED(hr) &&
+                SUCCEEDED(device.As(&client)) && configure()) return true;
+            client.Reset(); capture.Reset();
+        }
+        return openSystem();
     }
 public:
     std::unique_ptr<FocusSpectrum> spectrum;
@@ -41,6 +62,7 @@ public:
         params.ProcessLoopbackParams = {GetCurrentProcessId(), PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE};
         PROPVARIANT v{}; v.vt = VT_BLOB; v.blob = {sizeof(params), reinterpret_cast<BYTE*>(&params)};
         completion = Microsoft::WRL::Make<Completion>();
+        openDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         return completion && SUCCEEDED(ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             __uuidof(IAudioClient), &v, completion.Get(), &op));
     }
@@ -48,7 +70,8 @@ public:
     enum class Result { waiting, fresh, failed };
     Result poll(std::array<int, 3>& levels) {
         if (!capture) {
-            if (!completion->done) return Result::waiting;
+            const bool activated = completion && completion->done;
+            if (!activated && std::chrono::steady_clock::now() < openDeadline) return Result::waiting;
             if (!open()) return Result::failed;
         }
         std::array<double, 3> energy{}; unsigned samples = 0;
