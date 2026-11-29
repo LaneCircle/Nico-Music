@@ -443,7 +443,7 @@ public:
         std::istringstream input(*rows);
         unsigned lines = 0;
         for (string line; std::getline(input, line);) {
-            if (++lines > 500) throw std::runtime_error("单个合集最多支持 500 首");
+            if (++lines > 9999) throw std::runtime_error("单个合集最多支持 9999 首");
             auto tab = line.find('\t');
             auto url = line.substr(0, tab);
             if (tab == string::npos || !urlOK(url) || sources.route(url).empty() || sources.isCollection(url))
