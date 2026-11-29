@@ -85,6 +85,9 @@ bool readManifest(const fs::path &folder, MusicSource &source) {
     source.search = fields["search"];
     if (fields["api"] != "2" || source.name.empty() || (!source.home.empty() && hostOf(source.home).empty()))
         return false;
+    const auto &protocol = fields["protocol"];
+    if (!protocol.empty() && protocol != "nm" && protocol != "bm") return false;
+    if (!protocol.empty()) source.protocol = protocol;
     if (!source.search.empty() &&
         (hostOf(source.search).empty() || source.search.find("{query}") == string::npos))
         return false;
@@ -238,12 +241,12 @@ std::string SourceRegistry::route(const std::string &url) const {
         auto path = localFile(url);
         std::error_code ec;
         if (path.empty() || !fs::is_regular_file(path, ec)) return {};
-        if (auto s = matchFile(path)) return "bm-" + s->id + "://" + url;
+        if (auto s = matchFile(path)) return std::string(protocolTag(s->protocol)) + s->id + "://" + url;
         return mediaPath(path.u8string()) ? path.u8string() : "";
     }
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) return {};
     if (auto s = match(url))
-        return "bm-" + s->id + "://" + url;
+        return std::string(protocolTag(s->protocol)) + s->id + "://" + url;
     // Only explicit media files may bypass a resolver. Inspect the path, not
     // the hostname, query or fragment (a page may have "?file=track.mp3").
     auto start = url.find('/', url.find("://") + 3);
@@ -252,7 +255,7 @@ std::string SourceRegistry::route(const std::string &url) const {
     return mediaPath(url.substr(start, end - start)) ? url : "";
 }
 std::string SourceRegistry::original(std::string path) {
-    if (path.rfind("bm-", 0) == 0) {
+    if (path.rfind("bm-", 0) == 0 || path.rfind("nm-", 0) == 0) {
         auto colon = path.find("://", 3);
         if (colon != std::string::npos)
             return path.substr(colon + 3);

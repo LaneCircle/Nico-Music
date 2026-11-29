@@ -4,7 +4,9 @@
 class PlaylistStore {
   constructor(storage) {
     this.storage = storage;
-    this.key = "bilimusic.playlists.v1";
+    // Renamed when the player moved to the nicomusic.local origin; the host
+    // copies the old key during the one-time storage transfer.
+    this.key = "nicomusic.playlists.v1";
     this.items = JSON.parse(storage.getItem(this.key) || "[]");
     if (!Array.isArray(this.items) || !this.items.every(list =>
       typeof list?.id === "string" && typeof list.name === "string" &&

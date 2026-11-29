@@ -10,6 +10,11 @@ template<class T> static void bindSymbol(HMODULE dll, T& target, const char* nam
     std::memcpy(&target, &proc, sizeof(proc));
 }
 
+// "nm-" is the current tag, "bm-" is the legacy package tag kept working.
+static std::string taggedMessage(const char* kind, char protocol) {
+    return std::string(protocol == 'n' ? "nm-" : "bm-") + kind;
+}
+
 Player::Player(const std::filesystem::path& dir, const SourceRegistry& sources) {
     module = LoadLibraryExW((dir / L"libmpv-2.dll").c_str(), nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
@@ -67,7 +72,8 @@ void Player::command(std::initializer_list<const char*> args) {
     if (loadingEntry >= 0 && !cancelledLoad && (stop || !std::strcmp(name, "playlist-play-index"))) {
         cancelledLoad = true;
         const auto id = std::to_string(loadingEntry);
-        const char* cancel[] = {"script-message", "bm-playback-cancel", id.c_str(), nullptr};
+        const std::string cancelMessage = taggedMessage("playback-cancel", playlistProtocol(loadingEntry));
+        const char* cancel[] = {"script-message", cancelMessage.c_str(), id.c_str(), nullptr};
         run(ctx, cancel);
     }
     std::vector<const char*> argv(args);
@@ -84,10 +90,19 @@ std::string Player::playlistUrl(int64_t id) const {
     const auto found = playlistUrls.find(id);
     return found != playlistUrls.end() ? found->second : std::string{};
 }
+// Every request to a package uses the tag that package understands, so legacy
+// "bm-" plugins keep answering after the host started emitting "nm-" targets.
+char Player::playlistProtocol(int64_t id) const {
+    const auto found = playlistProtocols.find(id);
+    return found != playlistProtocols.end() ? found->second : 'b';
+}
 void Player::appendPlaylistEntry(const std::string& target, const std::string& url) {
     command({"loadfile", target.c_str(), "append"});
     const auto id = playlistId(integer("playlist-count", 0) - 1);
-    if (id >= 0) playlistUrls[id] = url;
+    if (id >= 0) {
+        playlistUrls[id] = url;
+        playlistProtocols[id] = target.rfind("nm-", 0) == 0 ? 'n' : 'b';
+    }
 }
 void Player::removePlaylistEntry(int position) {
     const auto id = playlistId(position);
@@ -109,7 +124,8 @@ double Player::seconds(const char* property) const {
 }
 void Player::requestMetadata(const std::string& url, const std::string& target) {
     auto token = std::to_string(nextRequest++);
-    command({"script-message", "bm-metadata", token.c_str(), target.c_str()});
+    const std::string request = taggedMessage("metadata", target.rfind("nm-", 0) == 0 ? 'n' : 'b');
+    command({"script-message", request.c_str(), token.c_str(), target.c_str()});
     pendingToken = token;
     pendingUrl = url;
     // A broken plugin must not permanently block metadata for other sources.
@@ -119,7 +135,8 @@ void Player::requestMetadata(const std::string& url, const std::string& target) 
 void Player::requestCollection(const std::string& target) {
     if (!collectionToken.empty() || collectionReply) throw std::runtime_error("正在导入另一个合集");
     auto token = std::to_string(nextRequest++);
-    command({"script-message", "bm-collection", token.c_str(), target.c_str()});
+    const std::string request = taggedMessage("collection", target.rfind("nm-", 0) == 0 ? 'n' : 'b');
+    command({"script-message", request.c_str(), token.c_str(), target.c_str()});
     collectionToken = token;
     collectionDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
 }
@@ -142,7 +159,7 @@ std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates
         if (ev->event_id == MPV_EVENT_NONE) {
             if (metadataBusy() && std::chrono::steady_clock::now() >= deadline) pendingToken.clear();
             // Keep retired entries through this drain so already queued events still resolve.
-            for (const auto id : retiredEntries) playlistUrls.erase(id);
+            for (const auto id : retiredEntries) { playlistUrls.erase(id); playlistProtocols.erase(id); }
             retiredEntries.clear();
             return result;
         }
@@ -156,7 +173,7 @@ std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates
             auto* msg = static_cast<const mpv_event_client_message*>(ev->data);
             if (sink) sink(*msg);
             if (!cancelledLoad && loadingEntry >= 0 && msg->num_args == 5 &&
-                !std::strcmp(msg->args[0], "bm-playback-error") && std::to_string(loadingEntry) == msg->args[1] &&
+                isTaggedMessage(msg->args[0], "playback-error") && std::to_string(loadingEntry) == msg->args[1] &&
                 std::strlen(msg->args[2]) <= 8192 && std::strlen(msg->args[4]) <= 512) {
                 const std::string target = msg->args[2], code = msg->args[3];
                 const auto url = SourceRegistry::original(target);
@@ -175,13 +192,13 @@ std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates
                 }
             }
             if (!collectionToken.empty() && msg->num_args == 4 &&
-                !std::strcmp(msg->args[0], "bm-collection-result") && collectionToken == msg->args[1]) {
+                isTaggedMessage(msg->args[0], "collection-result") && collectionToken == msg->args[1]) {
                 collectionToken.clear();
                 if (std::strlen(msg->args[2]) > 1024 * 1024 || std::strlen(msg->args[3]) > 1024)
                     collectionReply = CollectionReply{"", "合集解析结果过大"};
                 else collectionReply = CollectionReply{msg->args[2], msg->args[3]};
             }
-            if (metadataBusy() && msg->num_args == 4 && !std::strcmp(msg->args[0], "bm-metadata-result")
+            if (metadataBusy() && msg->num_args == 4 && isTaggedMessage(msg->args[0], "metadata-result")
                 && pendingToken == msg->args[1]) {
                 if (*msg->args[2] || *msg->args[3]) updates.push_back({pendingUrl, msg->args[2], msg->args[3]});
                 pendingToken.clear();
@@ -210,9 +227,13 @@ std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates
                 if (!result->url.empty()) warnings[result->url] = result->message;
             }
             if (end->reason == MPV_END_FILE_REASON_REDIRECT && !url.empty()) {
+                const auto protocol = playlistProtocol(id);
                 playlistUrls.erase(id);
-                for (int i = 0; i < end->playlist_insert_num_entries; ++i)
+                playlistProtocols.erase(id);
+                for (int i = 0; i < end->playlist_insert_num_entries; ++i) {
                     playlistUrls.emplace(end->playlist_insert_id + i, url);
+                    playlistProtocols[end->playlist_insert_id + i] = protocol;
+                }
             }
             if (currentEntry == id) { currentEntry = -1; currentUrl.clear(); }
             if (loading) { loadingEntry = -1; reportedError.reset(); cancelledLoad = false; }

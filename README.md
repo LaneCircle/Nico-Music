@@ -85,7 +85,7 @@ cmake --build build --config Release
 <details>
 <summary>本地数据、测试与许可</summary>
 
-音乐库默认保存在 `%LOCALAPPDATA%\NicoMusic\library.tsv`，组合热键保存在同目录的 `hotkeys.ini`（仅含三个可编辑组合键，内置媒体键不受影响）。升级时沿用已有的 `%LOCALAPPDATA%\BiliMusic` 目录，保留歌单、收藏和偏好；设置 `NICOMUSIC_HOME` 可更换数据目录。验证无插件播放：`python tests/smoke.py build/Release/NicoMusicCLI.exe`；验证无插件桌面模式：`python tests/desktop_playlists.py build/Release/NicoMusic.exe --minimal`（需先退出桌面播放器并安装 `websocket-client`）。
+音乐库默认保存在 `%LOCALAPPDATA%\NicoMusic\library.tsv`，组合热键保存在同目录的 `hotkeys.ini`（仅含三个可编辑组合键，内置媒体键不受影响）。升级时会把旧的 `%LOCALAPPDATA%\BiliMusic` 目录整体迁移到 `%LOCALAPPDATA%\NicoMusic`，并把旧页面里的歌单、收藏和偏好一次性搬到新 origin；设置 `NICOMUSIC_HOME` 可更换数据目录。验证无插件播放：`python tests/smoke.py build/Release/NicoMusicCLI.exe`；验证无插件桌面模式：`python tests/desktop_playlists.py build/Release/NicoMusic.exe --minimal`（需先退出桌面播放器并安装 `websocket-client`）。
 
 撤销 / 重做回归：`node --test tests/edit_history.js`、`python tests/edit_history_ui.py`（无头浏览器、模拟原生消息，不操作正在运行的播放器）。配置加 `-DNICOMUSIC_HISTORY_TESTS=ON`，构建并运行 `NicoMusicHistoryTest`，验证原生导入、删除、重复歌曲保护、元数据与顺序恢复、持久保存及写入失败回滚。
 

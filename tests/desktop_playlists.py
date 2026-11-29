@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         def endpoint():
             try:
                 with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/list', timeout=1) as r:
-                    return next((t['webSocketDebuggerUrl'] for t in json.load(r) if t['url'] == 'https://studio.bilimusic.local/index.html'), None)
+                    return next((t['webSocketDebuggerUrl'] for t in json.load(r) if t['url'] == 'https://studio.nicomusic.local/index.html'), None)
             except OSError:
                 return None
         ws = websocket.create_connection(until(endpoint), timeout=8, suppress_origin=True)
@@ -361,7 +361,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 if pid.value == proc.pid:
                     cls = ctypes.create_unicode_buffer(64)
                     user32.GetClassNameW(h, cls, len(cls))
-                    if cls.value == 'BiliMusicStudio': windows.append(h)
+                    if cls.value == 'NicoMusicStudio': windows.append(h)
                 return True
             user32.EnumWindows(find_window, 0)
             hwnd, = windows

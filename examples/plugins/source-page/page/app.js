@@ -1,5 +1,5 @@
 "use strict";
-const host = "https://studio.bilimusic.local";
+const host = "https://studio.nicomusic.local";
 const button = document.getElementById("toggle"), status = document.getElementById("status");
 let sequence = 0, pending;
 function request(action) {

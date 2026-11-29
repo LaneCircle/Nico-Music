@@ -31,12 +31,15 @@ class Player {
     std::optional<CollectionReply> collectionReply;
     // Stable mpv playlist IDs identify failures even after automatic advance.
     std::unordered_map<int64_t, std::string> playlistUrls;
+    // 'n' for "nm-" packages, 'b' for legacy "bm-" packages; keys match playlistUrls.
+    std::unordered_map<int64_t, char> playlistProtocols;
     std::vector<int64_t> retiredEntries;
     int64_t currentEntry = -1, loadingEntry = -1;
     std::string currentUrl;
     bool cancelledLoad = false;
     int64_t playlistId(int64_t position) const;
     std::string playlistUrl(int64_t id) const;
+    char playlistProtocol(int64_t id) const;
 public:
     struct PlaybackError { std::string code, message, source, url; };
 private:

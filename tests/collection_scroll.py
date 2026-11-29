@@ -306,7 +306,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
           showPlaybackError({code:'auth_required',source:'demo',message:'Login required'});
           $('toast').querySelector('button').click();
           const frame=$('sourceView').firstElementChild;
-          if (!frame || frame.sandbox.value!=='allow-scripts' || frame.src!=='https://demo.source.bilimusic.local/index.html?v=42' ||
+          if (!frame || frame.sandbox.value!=='allow-scripts' || frame.src!=='https://demo.source.nicomusic.local/index.html?v=42' ||
               !$('collection').hidden || document.querySelector('footer').hidden || demo.getAttribute('aria-current')!=='page' ||
               !demo.querySelector('img').src.endsWith('/icon.svg?v=42')) return false;
           const request={type:'source-request',id:'client',action:'status',data:{detail:'中文'}};

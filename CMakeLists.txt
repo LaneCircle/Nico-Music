@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 # Keep this version aligned with the vX.Y.Z tag when publishing a release.
-project(NicoMusic VERSION 1.0.4 LANGUAGES CXX)
+project(NicoMusic VERSION 1.1.0 LANGUAGES CXX)
 if(NOT WIN32)
   message(FATAL_ERROR "NicoMusic targets Windows.")
 endif()
@@ -32,9 +32,6 @@ if(NICOMUSIC_SOURCE_TESTS)
 endif()
 
 set(desktop_default ${MSVC})
-if(DEFINED BILIMUSIC_DESKTOP) # Honor existing build configurations.
-  set(desktop_default ${BILIMUSIC_DESKTOP})
-endif()
 option(NICOMUSIC_DESKTOP "Build the graphical music player (MSVC x64)" ${desktop_default})
 if(NICOMUSIC_DESKTOP)
   if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)

@@ -139,7 +139,7 @@ function createFocusView() {
       if (animate) runTransition("preset", apply); else apply();
     }
     if (!id) { commit(); return; }
-    const base = `https://${id}.focus.bilimusic.local/`;
+    const base = `https://${id}.focus.nicomusic.local/`;
     const version = revisions.get(id) ? "?v=" + encodeURIComponent(revisions.get(id)) : "";
     try {
       // Keep the old scene and its audio subscription until the replacement is ready.

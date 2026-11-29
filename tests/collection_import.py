@@ -15,16 +15,16 @@ with tempfile.TemporaryDirectory() as tmp:
     plugin.mkdir(parents=True)
     plugin.joinpath('source.ini').write_text('api=2\nname=fixture\nhosts=fixture.test\nhome=https://fixture.test/\ncollection_paths=/lists/,#/playlist\n')
     plugin.joinpath('main.lua').write_text(r'''
-mp.register_script_message('bm-collection', function(token, target)
+mp.register_script_message('nm-collection', function(token, target)
     local rows = 'https://fixture.test/b\tSecond\nhttps://fixture.test/a\tFirst\nhttps://fixture.test/b\tDuplicate'
     if target:match('/cancel$') then rows = 'https://fixture.test/cancelled\tCancelled' end
     if target:match('/bad$') then rows = 'https://fixture.test/new\tNew\nfile:///C:/secret.wav\tInvalid' end
     if target:match('/many$') then rows = string.rep('https://fixture.test/new\tNew\n', 501) end
     if target:match('/empty$') then rows = '' end
-    mp.commandv('script-message', 'bm-collection-result', token, rows, '')
+    mp.commandv('script-message', 'nm-collection-result', token, rows, '')
 end)
-mp.register_script_message('bm-metadata', function(token)
-    mp.commandv('script-message', 'bm-metadata-result', token, '', '')
+mp.register_script_message('nm-metadata', function(token)
+    mp.commandv('script-message', 'nm-metadata-result', token, '', '')
 end)
 ''', encoding='utf8')
     parent = 'https://fixture.test/lists/'

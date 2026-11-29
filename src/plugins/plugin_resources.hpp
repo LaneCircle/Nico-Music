@@ -2,6 +2,14 @@
 #include <shlwapi.h>
 #include "plugin_snapshot.hpp"
 
+// Player resources live on studio.nicomusic.local; plugin frames keep using the
+// per-package host. The legacy bilimusic.local hosts stay mapped so installed
+// pages that embed absolute asset URLs still load.
+inline bool pluginHostSuffix(const std::wstring& suffix) {
+    return suffix == L".focus.nicomusic.local" || suffix == L".source.nicomusic.local" ||
+           suffix == L".focus.bilimusic.local" || suffix == L".source.bilimusic.local";
+}
+
 // WebView2 folder mappings are latched at navigation. Serve plugin resources
 // from the current catalog instead; the player document never has to navigate.
 inline std::filesystem::path pluginResource(std::wstring url, const PluginStamps& focus,
@@ -11,9 +19,9 @@ inline std::filesystem::path pluginResource(std::wstring url, const PluginStamps
     auto slash = url.find(L'/', 8), dot = url.find(L'.', 8);
     if (slash == url.npos || dot >= slash) return {};
     auto suffix = url.substr(dot, slash-dot);
-    bool visual = suffix == L".focus.bilimusic.local";
-    const bool sourcePage = suffix == L".source.bilimusic.local";
-    if (!visual && !sourcePage) return {};
+    if (!pluginHostSuffix(suffix)) return {};
+    const bool visual = suffix.find(L".focus.") != std::wstring::npos;
+    const bool sourcePage = !visual;
     const auto id = url.substr(8, dot-8);
     if (id.empty() || id.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789-") != id.npos) return {};
     const auto& catalog = visual ? focus : sources;

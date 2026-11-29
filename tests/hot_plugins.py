@@ -33,6 +33,7 @@ def exercise(app, root, profile, js, until):
 
     source = app/'plugins/testsrc'; source.mkdir()
     (source/'source.ini').write_text('api=2\nname=Probe Source\nhosts=probe.invalid\nhome=https://probe.invalid/\ncollection_paths=/collection/\n')
+    # Legacy package fixture (no protocol=nm): the host must still tag it with "bm-".
     lua = 'mp.register_script_message("bm-metadata",function(token,url) mp.commandv("script-message","bm-metadata-result",token,"TITLE","") end)'
     (source/'page').mkdir()
     # Detect an engine recreation even when it successfully restores seek position.

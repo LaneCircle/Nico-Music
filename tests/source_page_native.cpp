@@ -98,9 +98,13 @@ static void sourceAssetChanges(const fs::path& examples) {
     verify(before.pageFiles != assets.pageFiles && before.sourceFiles == assets.sourceFiles &&
            cli.sourceFiles == assets.sourceFiles && cli.pageFiles.empty(), "page edit invalidated Lua");
     verify(assets.focusFiles == before.focusFiles &&
-           pluginResource(L"https://theme.source.bilimusic.local/settings.html", {}, assets.pageFiles, root) == theme / "page/settings.html" &&
+           pluginResource(L"https://theme.source.nicomusic.local/settings.html", {}, assets.pageFiles, root) == theme / "page/settings.html" &&
            assets.pageFiles.at("source-page").count("settings.html"), "settings pages missing or invalidated preset");
-    verify(pluginResource(L"https://source-page.collection.bilimusic.local/index.html", {}, assets.pageFiles, root).empty(),
+    // Packages installed before the rename keep their legacy frame host.
+    verify(pluginResource(L"https://theme.source.bilimusic.local/settings.html", {}, assets.pageFiles, root) == theme / "page/settings.html",
+           "legacy frame host stopped serving packages");
+    verify(pluginResource(L"https://source-page.collection.nicomusic.local/index.html", {}, assets.pageFiles, root).empty() &&
+           pluginResource(L"https://source-page.collection.bilimusic.local/index.html", {}, assets.pageFiles, root).empty(),
            "obsolete collection frame origin still served");
     std::ofstream(pkg / "main.lua", std::ios::app) << "-- changed";
     const PluginSnapshot script(root);
@@ -168,18 +172,23 @@ int wmain(int argc, wchar_t** argv) {
         PluginSnapshot snapshot(root);
         const auto* source = snapshot.sources.find("source-page");
         verify(source && source->sidebarPage && source->icon == "icon.svg" && source->home.empty(), "source manifest");
-        const auto url = L"https://source-page.source.bilimusic.local/";
+        const auto url = L"https://source-page.source.nicomusic.local/";
         auto asset = [&](const wchar_t* suffix) {
             return pluginResource(std::wstring(url) + suffix, {}, snapshot.pageFiles, root);
         };
         verify(asset(L"index.html?v=1") == source->folder / L"page/index.html", "serve page");
         verify(asset(L"icon.svg") == source->folder / L"page/icon.svg", "serve icon");
         verify(asset(L"%2e%2e/main.lua").empty() && asset(L"main.lua").empty(), "reject private resources");
+        auto legacy = [&](const wchar_t* suffix) {
+            return pluginResource(std::wstring(L"https://source-page.source.bilimusic.local/") + suffix,
+                                  {}, snapshot.pageFiles, root);
+        };
+        verify(legacy(L"index.html?v=1") == source->folder / L"page/index.html", "serve legacy page host");
 
         Player player(argv[1], snapshot.sources);
         SourcePageChannel channel;
         auto request = [&](const char* id, const char* action, const char* expected) {
-            channel.request(player, "source-page", id, action, "null");
+            channel.request(player, "source-page", "nm", id, action, "null");
             std::vector<Player::Metadata> updates;
             Player::WarningChanges warnings;
             for (auto deadline = std::chrono::steady_clock::now() + 3s; std::chrono::steady_clock::now() < deadline;) {

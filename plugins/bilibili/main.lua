@@ -2,7 +2,7 @@
 -- belong to this package. An absolute executable path never falls back to PATH.
 local utils = require 'mp.utils'
 local dir = mp.get_script_directory()
-local prefix = 'bm-' .. dir:match('([^/\\]+)[/\\]*$') .. '://'
+local prefix = 'nm-' .. dir:match('([^/\\]+)[/\\]*$') .. '://'
 local exe = utils.join_path(dir, 'yt-dlp.exe')
 local extractors = utils.join_path(dir, 'extractors')
 
@@ -32,7 +32,7 @@ local function resolve(target, playing, callback)
 end
 
 -- Enumerate stable video pages only. Playback continues to resolve each page separately.
-mp.register_script_message('bm-collection', function(token, target)
+mp.register_script_message('nm-collection', function(token, target)
     if not accepts(target) then return end
     local args = {exe, '--ignore-config', '--no-plugin-dirs', '--flat-playlist', '--yes-playlist',
         '--playlist-end', '501', '--socket-timeout', '8', '--retries', '0', '--extractor-retries', '0',
@@ -40,7 +40,7 @@ mp.register_script_message('bm-collection', function(token, target)
     mp.command_native_async({name='subprocess', args=args, playback_only=false,
         capture_stdout=true, capture_size=8*1024*1024}, function(ok, res)
         local function finish(rows, err)
-            mp.commandv('script-message', 'bm-collection-result', token, rows or '', err or '')
+            mp.commandv('script-message', 'nm-collection-result', token, rows or '', err or '')
         end
         local info = ok and res.status == 0 and utils.parse_json(res.stdout)
         local entries = type(info) == 'table' and info.entries
@@ -60,10 +60,10 @@ mp.register_script_message('bm-collection', function(token, target)
     end)
 end)
 
-mp.register_script_message('bm-metadata', function(token, target)
+mp.register_script_message('nm-metadata', function(token, target)
     if not accepts(target) then return end
     resolve(target, false, function(info)
-        mp.commandv('script-message', 'bm-metadata-result', token,
+        mp.commandv('script-message', 'nm-metadata-result', token,
             info and info.title or '', info and info.thumbnail or '')
     end)
 end)
@@ -85,6 +85,6 @@ mp.add_hook('on_load', 10, function(hook)
             if info.title then mp.set_property('file-local-options/force-media-title', info.title) end
             mp.set_property('stream-open-filename', info.url)
         end
-        hook:cont() -- unresolved bm- URLs fail normally, never retry as webpages
+        hook:cont() -- unresolved nm- URLs fail normally, never retry as webpages
     end)
 end)

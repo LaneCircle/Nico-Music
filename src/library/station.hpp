@@ -58,10 +58,17 @@ static fs::path libraryFile()
     dir = envPath(L"LOCALAPPDATA");
     if (dir.empty())
         return appDir() / L"library.tsv";
-    // Reuse the entire profile in place (including WebView2 storage) on upgrade.
+    // One-time upgrade of the pre-rename profile: move the whole tree, including
+    // the WebView2 storage and the DPAPI credential blobs, to the current name.
     auto current = dir / L"NicoMusic", legacy = dir / L"BiliMusic";
-    if (!fs::exists(current) && fs::is_directory(legacy))
-        return legacy / L"library.tsv";
+    std::error_code ec;
+    if (!fs::exists(current, ec) && fs::is_directory(legacy, ec)) {
+        std::error_code moved;
+        fs::rename(legacy, current, moved);
+        // A running pre-rename build can hold the profile open; keep it usable
+        // for this session and retry the move on the next start.
+        if (moved) return legacy / L"library.tsv";
+    }
     return current / L"library.tsv";
 }
 static string trim(const string &s)

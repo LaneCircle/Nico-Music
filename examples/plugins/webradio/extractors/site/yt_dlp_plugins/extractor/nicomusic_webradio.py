@@ -5,9 +5,9 @@ from yt_dlp.extractor.common import InfoExtractor
 from yt_dlp.utils import ExtractorError
 
 
-class BiliMusicWebRadioIE(InfoExtractor):
-    IE_NAME = 'bilimusic:webradio'
-    _VALID_URL = r'bm-webradio://(?P<id>https?://.+)'
+class NicoMusicWebRadioIE(InfoExtractor):
+    IE_NAME = 'nicomusic:webradio'
+    _VALID_URL = r'nm-webradio://(?P<id>https?://.+)'
 
     def _real_extract(self, url):
         page = self._match_id(url)

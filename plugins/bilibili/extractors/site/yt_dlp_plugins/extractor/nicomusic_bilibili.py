@@ -5,9 +5,9 @@ from yt_dlp.extractor.common import InfoExtractor
 from yt_dlp.utils import ExtractorError
 
 
-class BiliMusicBilibiliIE(InfoExtractor):
-    IE_NAME = 'bilimusic:bilibili'
-    _VALID_URL = r'bm-bilibili://(?P<id>https?://.+)'
+class NicoMusicBilibiliIE(InfoExtractor):
+    IE_NAME = 'nicomusic:bilibili'
+    _VALID_URL = r'nm-bilibili://(?P<id>https?://.+)'
 
     def _real_extract(self, url):
         page = self._match_id(url)

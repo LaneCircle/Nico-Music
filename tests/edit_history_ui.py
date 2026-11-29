@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
           if(!localStorage.getItem('seeded')) {
             localStorage.setItem('seeded','yes'); localStorage.setItem('nico.autoUpdateCheck','off');
             localStorage.setItem('likes',JSON.stringify([song('a').url,song('b').url]));
-            localStorage.setItem('bilimusic.playlists.v1',JSON.stringify([
+            localStorage.setItem('nicomusic.playlists.v1',JSON.stringify([
               {id:'one',name:'One',urls:[song('a').url,song('b').url]}, {id:'two',name:'Two',urls:[]} ]));
           }
           window.nativeMessage=data=>hostListeners.forEach(fn=>fn({data}));

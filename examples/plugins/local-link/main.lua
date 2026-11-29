@@ -1,7 +1,7 @@
 -- Example .bmlink JSON: {"title":"试听","file":"伴奏.wav"} (UTF-8).
 local utils = require 'mp.utils'
 local id = mp.get_script_directory():match('([^/\\]+)[/\\]*$')
-local prefix = 'bm-' .. id .. '://file:///'
+local prefix = 'nm-' .. id .. '://file:///'
 local function resolve(target)
     -- The host validated the file URI. Decode percent escapes once; '+' is literal.
     local path = target:sub(#prefix + 1):gsub('%%(%x%x)', function(h)
@@ -19,10 +19,10 @@ local function resolve(target)
     return utils.join_path(dir, entry.file), type(entry.title) == 'string' and entry.title or entry.file
 end
 
-mp.register_script_message('bm-metadata', function(token, target)
+mp.register_script_message('nm-metadata', function(token, target)
     if target:sub(1, #prefix) ~= prefix then return end
     local _, title = resolve(target)
-    mp.commandv('script-message', 'bm-metadata-result', token, title or '', '')
+    mp.commandv('script-message', 'nm-metadata-result', token, title or '', '')
 end)
 
 mp.add_hook('on_load', 10, function()

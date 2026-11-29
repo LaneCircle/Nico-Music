@@ -35,6 +35,7 @@ local function mark(text)
     f:write(text .. '\n'); f:close()
 end
 mp.register_event('start-file', function(event) entry = tostring(event.playlist_entry_id) end)
+-- Legacy package fixture (no protocol=nm): the host must still tag it with "bm-".
 mp.register_script_message('bm-playback-cancel', function(id)
     if job and job.entry == id then
         job.cancelled = true

@@ -132,7 +132,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
           window.originalAppend=document.head.append;
           document.head.append=function(el) {
             const url=new URL(el.src || el.href || location.href), id=url.hostname.split('.')[0];
-            if (!url.hostname.endsWith('.focus.bilimusic.local')) return originalAppend.call(this,el);
+            if (!url.hostname.endsWith('.focus.nicomusic.local')) return originalAppend.call(this,el);
             if (el.tagName==='LINK') {
               el.href=URL.createObjectURL(new Blob([
                 '#focusBackground { position:fixed; inset:0; z-index:-1; background:teal; }'

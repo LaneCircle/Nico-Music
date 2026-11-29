@@ -6,7 +6,7 @@ from ctypes import wintypes
 def desktop_running():
     kernel = ctypes.windll.kernel32
     kernel.OpenEventW.restype = wintypes.HANDLE
-    handle = kernel.OpenEventW(0x100000, False, r'Local\BiliMusic.Desktop.Activate.v1')
+    handle = kernel.OpenEventW(0x100000, False, r'Local\NicoMusic.Desktop.Activate.v1')
     if handle:
         kernel.CloseHandle(wintypes.HANDLE(handle))
     return bool(handle)

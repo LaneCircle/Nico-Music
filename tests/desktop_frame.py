@@ -45,7 +45,7 @@ def find_window(pid):
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
         name = ctypes.create_unicode_buffer(64)
         user32.GetClassNameW(hwnd, name, len(name))
-        if owner.value == pid and name.value == 'BiliMusicStudio':
+        if owner.value == pid and name.value == 'NicoMusicStudio':
             found.append(hwnd)
         return True
 
@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             try:
                 with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/list', timeout=1) as r:
                     return next((t['webSocketDebuggerUrl'] for t in json.load(r)
-                                 if t['url'] == 'https://studio.bilimusic.local/index.html'), None)
+                                 if t['url'] == 'https://studio.nicomusic.local/index.html'), None)
             except OSError:
                 return None
 

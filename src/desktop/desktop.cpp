@@ -12,6 +12,7 @@
 #include "../plugins/plugin_resources.hpp"
 #include "../plugins/source_page_channel.hpp"
 #include <future>
+#include <fstream>
 #include "startup_splash.hpp"
 #include "../updates/updater.hpp"
 #include "../updates/update_install.hpp"
@@ -22,7 +23,11 @@
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 namespace {
-constexpr wchar_t page[] = L"https://studio.bilimusic.local/index.html";
+constexpr wchar_t page[] = L"https://studio.nicomusic.local/index.html";
+// Legacy host kept mapped so installed plugin pages and their absolute asset
+// URLs keep resolving; also used once to move the old origin's localStorage.
+constexpr wchar_t legacyStudio[] = L"studio.bilimusic.local";
+constexpr wchar_t legacyStatePage[] = L"https://studio.bilimusic.local/migrate.html";
 HWND window{};
 ComPtr<ICoreWebView2Controller> controller;
 ComPtr<ICoreWebView2> view;
@@ -37,11 +42,52 @@ bool ready = false;
 bool nativeDragRegion = false;
 // A session-local auto-reset event is both the instance token and a wake-up.
 // A launch during startup is remembered even before the primary creates its HWND.
-constexpr wchar_t instanceEvent[] = L"Local\\BiliMusic.Desktop.Activate.v1";
-constexpr wchar_t primaryMarker[] = L"BiliMusic.Desktop.Primary.v1";
-constexpr wchar_t windowClass[] = L"BiliMusicStudio";
+constexpr wchar_t instanceEvent[] = L"Local\\NicoMusic.Desktop.Activate.v1";
+constexpr wchar_t primaryMarker[] = L"NicoMusic.Desktop.Primary.v1";
+constexpr wchar_t windowClass[] = L"NicoMusicStudio";
 constexpr UINT activateWindow = WM_APP + 2;
 HANDLE activationWait{};
+
+// One-time move of the pre-rename profile's localStorage. "bilimusic.local"
+// stays mapped only so installed pages keep loading their own assets and so
+// this transfer can still read the old origin once.
+enum class StateTransfer { idle, collecting, seeding };
+StateTransfer stateTransfer = StateTransfer::idle;
+std::wstring stateTransferScript;
+// A profile created by this run has no legacy origin storage to move.
+bool stateTransferEligible = false;
+
+fs::path stateMarker() { return libraryFile().parent_path() / L"ui-state.v1"; }
+std::wstring dumpStateScript() {
+    // ExecuteScript hands back the JSON of the returned value, which is exactly
+    // the object literal the seed script needs.
+    return L"Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)]))";
+}
+std::wstring escapeLineSeparators(std::wstring text) {
+    // A raw U+2028/U+2029 inside an embedded literal would end the statement.
+    std::wstring out;
+    out.reserve(text.size());
+    for (wchar_t c : text) {
+        if (c == 0x2028) out += L"\\u2028";
+        else if (c == 0x2029) out += L"\\u2029";
+        else out += c;
+    }
+    return out;
+}
+std::wstring seedStateScript(const std::wstring& json) {
+    // Fills keys the new origin has never written; existing values always win.
+    return L"(()=>{try{const d=" + json + L";if(!d||typeof d!=='object')return;"
+           L"for(const k in d){if(!Object.prototype.hasOwnProperty.call(d,k)||typeof k!=='string'||!k||k.length>200)continue;"
+           L"const v=d[k];if(typeof v!=='string'||v.length>8388608)continue;"
+           L"const key=k==='bilimusic.playlists.v1'?'nicomusic.playlists.v1':k;"
+           L"if(localStorage.getItem(key)===null)localStorage.setItem(key,v);}}catch(e){}})()";
+}
+void finishStateTransfer() {
+    std::error_code ec;
+    fs::create_directories(stateMarker().parent_path(), ec);
+    std::ofstream out(stateMarker(), std::ios::binary | std::ios::trunc);
+    if (out) out << "1\n";
+}
 void CALLBACK onActivation(void* context, BOOLEAN) {
     PostMessageW(static_cast<HWND>(context), activateWindow, 0, 0);
 }
@@ -800,7 +846,7 @@ void handle(const string &message) {
                 request.find_first_not_of("0123456789") != string::npos || action.empty() || action.size() > 64 ||
                 action.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != string::npos || data.size() > 16384)
                 throw std::runtime_error("无效的来源页面请求");
-            sourcePages.request(station->engine(), id, request, action, data);
+            sourcePages.request(station->engine(), id, s->protocol, request, action, data);
         } else if (cmd == "source-profile") {
             const auto [id, url] = split(arg);
             const auto* provider = station->providers().match(url);
@@ -912,16 +958,19 @@ HRESULT setup(ICoreWebView2Controller *c) {
     ComPtr<ICoreWebView2_3> v3;
     if (FAILED(view.As(&v3)))
         return E_NOINTERFACE;
-    HRESULT hr =
-        v3->SetVirtualHostNameToFolderMapping(L"studio.bilimusic.local", (appDir() / L"ui").c_str(),
-                                              COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
-    if (FAILED(hr))
-        return hr;
+    HRESULT hr = E_FAIL;
+    for (auto host : {L"studio.nicomusic.local", legacyStudio}) {
+        hr = v3->SetVirtualHostNameToFolderMapping(host, (appDir() / L"ui").c_str(),
+                                                  COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
+        if (FAILED(hr)) return hr;
+    }
     ComPtr<ICoreWebView2Environment> env;
     if (FAILED(v3->get_Environment(&env))) return E_FAIL;
     ComPtr<ICoreWebView2_22> v22;
     view.As(&v22);
-    for (auto pattern : {L"https://*.focus.bilimusic.local/*",
+    for (auto pattern : {L"https://*.focus.nicomusic.local/*",
+                         L"https://*.source.nicomusic.local/*",
+                         L"https://*.focus.bilimusic.local/*",
                          L"https://*.source.bilimusic.local/*"}) {
         hr = v22 ? v22->AddWebResourceRequestedFilterWithRequestSourceKinds(pattern, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
                     COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL) :
@@ -938,12 +987,16 @@ HRESULT setup(ICoreWebView2Controller *c) {
             ComPtr<IStream> stream;
             std::wstring headers = L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff";
             const auto hostEnd = url.find(L'/', 8);
-            const std::wstring sourceSuffix = L".source.bilimusic.local";
-            if (hostEnd != url.npos && hostEnd >= sourceSuffix.size() &&
-                url.compare(hostEnd - sourceSuffix.size(), sourceSuffix.size(), sourceSuffix) == 0)
+            auto hostIs = [&](const wchar_t* suffix) {
+                const std::wstring text(suffix);
+                return hostEnd != url.npos && hostEnd >= text.size() &&
+                       url.compare(hostEnd - text.size(), text.size(), text) == 0;
+            };
+            if (hostIs(L".source.nicomusic.local") || hostIs(L".source.bilimusic.local"))
                 headers += L"\r\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; "
                            L"img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; "
-                           L"frame-src 'none'; object-src 'none'; frame-ancestors https://studio.bilimusic.local";
+                           L"frame-src 'none'; object-src 'none'; "
+                           L"frame-ancestors https://studio.nicomusic.local https://studio.bilimusic.local";
             try {
                 auto path = pluginResource(url, appliedFocus, appliedPages, appDir() / L"plugins");
                 if (!path.empty() && SUCCEEDED(SHCreateStreamOnFileEx(path.c_str(), STGM_READ | STGM_SHARE_DENY_NONE,
@@ -973,7 +1026,8 @@ HRESULT setup(ICoreWebView2Controller *c) {
             [](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *args) {
                 LPWSTR uri{};
                 args->get_Uri(&uri);
-                if (!uri || wcscmp(uri, page) != 0)
+                const bool migration = stateTransfer == StateTransfer::collecting && uri && wcscmp(uri, legacyStatePage) == 0;
+                if (!uri || (wcscmp(uri, page) != 0 && !migration))
                     args->put_Cancel(TRUE);
                 else if (hotkeySettings && hotkeySettings->capturing()) hotkeySettings->capture(false);
                 CoTaskMemFree(uri);
@@ -983,7 +1037,45 @@ HRESULT setup(ICoreWebView2Controller *c) {
         &token);
     hr = view->add_NavigationCompleted(
         Callback<ICoreWebView2NavigationCompletedEventHandler>(
-            [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *args) {
+            [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                if (stateTransfer == StateTransfer::collecting) {
+                    BOOL loaded = FALSE;
+                    args->get_IsSuccess(&loaded);
+                    if (!loaded) { stateTransfer = StateTransfer::idle; return sender->Navigate(page); }
+                    return sender->ExecuteScript(
+                        dumpStateScript().c_str(),
+                        Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+                            [](HRESULT error, LPCWSTR json) -> HRESULT {
+                                if (FAILED(error) || !json || json[0] != L'{' || wcslen(json) > 8u * 1024 * 1024) {
+                                    stateTransfer = StateTransfer::idle;
+                                    return view->Navigate(page);
+                                }
+                                return view->AddScriptToExecuteOnDocumentCreated(
+                                    seedStateScript(escapeLineSeparators(json)).c_str(),
+                                    Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+                                        [](HRESULT added, LPCWSTR id) -> HRESULT {
+                                            if (FAILED(added) || !id) {
+                                                stateTransfer = StateTransfer::idle;
+                                                return view->Navigate(page);
+                                            }
+                                            stateTransferScript = id;
+                                            stateTransfer = StateTransfer::seeding;
+                                            return view->Navigate(page);
+                                        })
+                                        .Get());
+                            })
+                            .Get());
+                }
+                if (stateTransfer == StateTransfer::seeding) {
+                    // The seed already ran when the new document was created.
+                    if (!stateTransferScript.empty())
+                        view->RemoveScriptToExecuteOnDocumentCreated(stateTransferScript.c_str());
+                    stateTransferScript.clear();
+                    stateTransfer = StateTransfer::idle;
+                    BOOL loaded = FALSE;
+                    args->get_IsSuccess(&loaded);
+                    if (loaded) finishStateTransfer();
+                }
                 if (!splash.visible()) return S_OK;
                 BOOL ok = FALSE;
                 args->get_IsSuccess(&ok);
@@ -1029,6 +1121,14 @@ HRESULT setup(ICoreWebView2Controller *c) {
         &token);
     resize();
     SetTimer(window, 1, 400, nullptr);
+    // Pre-rename profiles keep their playlists and favourites under the old origin.
+    if (!fs::exists(stateMarker())) {
+        if (stateTransferEligible) {
+            stateTransfer = StateTransfer::collecting;
+            return view->Navigate(legacyStatePage);
+        }
+        finishStateTransfer();
+    }
     return view->Navigate(page);
 }
 LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -1268,8 +1368,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
                 return RegisterHotKey(window, id, binding.modifiers | MOD_NOREPEAT, binding.key) != FALSE;
             }, [](int id) { UnregisterHotKey(window, id); });
         registerPlaybackHotkeys(window);
+        const auto profile = libraryFile().parent_path() / L"WebView2";
+        std::error_code profileEc;
+        stateTransferEligible = fs::is_directory(profile, profileEc);
         HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
-            nullptr, (libraryFile().parent_path() / L"WebView2").c_str(), nullptr,
+            nullptr, profile.c_str(), nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
                 [](HRESULT hr, ICoreWebView2Environment *env) {
                     if (SUCCEEDED(hr) && env) {

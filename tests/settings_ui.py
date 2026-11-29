@@ -174,7 +174,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
               frameMessage(configWindow(),{type:'source-request',action:'status',id:'1'});
               frameMessage(configWindow(),{type:'source-collection',name:'test',url:'https://example.com'});""")
         assert js("""$('pluginConfig').open && $('pluginConfigPage').firstChild.sandbox.value==='allow-scripts' &&
-          $('pluginConfigPage').firstChild.src==='https://s.source.bilimusic.local/settings.html?v=1' &&
+          $('pluginConfigPage').firstChild.src==='https://s.source.nicomusic.local/settings.html?v=1' &&
           hostMessages.length===1 && /^source-settings s [0-9]+ status null$/.test(hostMessages[0])""")
         js("nativeMessage({sources:[]})")
         assert js("!$('pluginConfig').open && !$('pluginConfigPage').firstChild")

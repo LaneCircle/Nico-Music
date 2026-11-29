@@ -357,7 +357,7 @@ const builtinFileTypes = $("localFile").accept.split(",");
 let sourceSignature, sourcePage, sourceRequestSerial = 0;
 const sourceItems = new Map();
 function sourceUrl(s, file) {
-  return `https://${s.id}.source.bilimusic.local/${encodeURIComponent(file)}?v=${encodeURIComponent(s.revision || "")}`;
+  return `https://${s.id}.source.nicomusic.local/${encodeURIComponent(file)}?v=${encodeURIComponent(s.revision || "")}`;
 }
 function closeSourcePage() {
   if (!sourcePage) return;

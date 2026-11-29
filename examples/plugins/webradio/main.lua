@@ -2,7 +2,7 @@
 -- belong to this package. An absolute executable path never falls back to PATH.
 local utils = require 'mp.utils'
 local dir = mp.get_script_directory()
-local prefix = 'bm-' .. dir:match('([^/\\]+)[/\\]*$') .. '://'
+local prefix = 'nm-' .. dir:match('([^/\\]+)[/\\]*$') .. '://'
 local exe = utils.join_path(dir, 'yt-dlp.exe')
 local extractors = utils.join_path(dir, 'extractors')
 local function accepts(target) return target:sub(1, #prefix) == prefix end
@@ -20,10 +20,10 @@ local function resolve(target, playing, callback)
     end)
 end
 
-mp.register_script_message('bm-metadata', function(token, target)
+mp.register_script_message('nm-metadata', function(token, target)
     if not accepts(target) then return end
     resolve(target, false, function(info)
-        mp.commandv('script-message', 'bm-metadata-result', token,
+        mp.commandv('script-message', 'nm-metadata-result', token,
             info and info.title or '', info and info.thumbnail or '')
     end)
 end)
@@ -45,6 +45,6 @@ mp.add_hook('on_load', 10, function(hook)
             if info.title then mp.set_property('file-local-options/force-media-title', info.title) end
             mp.set_property('stream-open-filename', info.url)
         end
-        hook:cont() -- unresolved bm- URLs fail normally, never retry as webpages
+        hook:cont() -- unresolved nm- URLs fail normally, never retry as webpages
     end)
 end)
