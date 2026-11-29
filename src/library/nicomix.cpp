@@ -1,5 +1,8 @@
 #include "nicomix.hpp"
 #include <windows.h>
+// The projection helpers (winrt::impl::wait_for) live in the top-level header;
+// older SDKs do not pull it in transitively.
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
 #include <algorithm>
