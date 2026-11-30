@@ -18,7 +18,7 @@ import wave
 import websocket
 from tray import desktop_running, check_tray_restore
 
-user32 = ctypes.windll.user32
+user32 = ctypes.WinDLL('user32', use_last_error=True)
 user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
 user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
@@ -119,10 +119,27 @@ try:
             until(lambda: js('$("toggle").title.includes("全局")'))
             if conflict:
                 assert js('$("next").title.includes("仅窗口内") && $("hotkeyAvailability").textContent.includes("注册失败")')
-            for identifier, key in ALL_KEYS.items():
+            # Chords and media keys are always registered; volume keys follow window
+            # activation, so bring the window to the foreground before checking them.
+            for identifier, key in {**KEYS, **MEDIA_KEYS}.items():
                 if conflict and identifier == 2:
                     continue
                 assert not user32.RegisterHotKey(None, 60, modifiers(identifier), key), 'App did not register its shortcut'
+            user32.SetForegroundWindow(hwnd)
+            until(lambda: user32.GetForegroundWindow() == hwnd)
+
+            def volume_keys_taken(key):
+                # Foreground alone does not guarantee the app finished handling
+                # WM_ACTIVATE, so poll: a successful registration means the app
+                # has not taken the key yet (release and retry).
+                try:
+                    if user32.RegisterHotKey(None, 60, 0, key):
+                        return False
+                    return ctypes.get_last_error() == 1409  # ERROR_HOTKEY_ALREADY_REGISTERED
+                finally:
+                    user32.UnregisterHotKey(None, 60)  # Never leave id 60 held by the test.
+            for key in VOLUME_KEYS.values():
+                until(lambda key=key: volume_keys_taken(key))
             # Fixed volume keys work even before a track starts. Relative engine
             # commands must accumulate when several messages precede the next UI snapshot.
             hotkey(7)
@@ -193,6 +210,9 @@ try:
             until(lambda: js('state.index===2 && state.playing'))
             user32.PostMessageW(hwnd, 0x112, 0xF020, 0)  # SC_MINIMIZE to tray
             until(lambda: not user32.IsWindowVisible(wintypes.HWND(hwnd)))
+            # A hidden window is inactive: volume keys must be back with the OS.
+            assert user32.RegisterHotKey(None, 60, 0, VOLUME_KEYS[7]), 'VolumeUp was not released when hidden to tray'
+            user32.UnregisterHotKey(None, 60)
             hotkey(6)
             until(lambda: js('state.paused'))
             assert not user32.IsWindowVisible(wintypes.HWND(hwnd))
@@ -209,6 +229,11 @@ try:
             assert not user32.IsWindowVisible(wintypes.HWND(hwnd))
             check_tray_restore(wintypes.HWND(hwnd), until)
             assert js("$('toggle').title.includes('全局')")
+            # Volume keys come back once the window is foregrounded again.
+            user32.SetForegroundWindow(hwnd)
+            until(lambda: user32.GetForegroundWindow() == hwnd)
+            for key in VOLUME_KEYS.values():
+                until(lambda key=key: volume_keys_taken(key))
             print('OK: native registration, scoped queue, combination shortcuts, fixed media keys, volume repeat/bounds, WM_APPCOMMAND and tray' +
                   (', conflict warning and local fallback' if conflict else ''))
             if not conflict:

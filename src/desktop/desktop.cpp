@@ -113,6 +113,8 @@ struct PlaybackHotkey {
     const char* action;
     const char* status;
     bool registered = false;
+    bool failed = false;   // A foreground registration was attempted and denied.
+    bool focusOnly = false; // Volume keys: registered only while the window is active.
 };
 PlaybackHotkey playbackHotkeys[] = {
     // IDs 1–3 belong to HotkeySettings. Built-in media keys stay independent.
@@ -120,12 +122,38 @@ PlaybackHotkey playbackHotkeys[] = {
     {5, VK_MEDIA_NEXT_TRACK, MOD_NOREPEAT, "next", "mediaNext"},
     {6, VK_MEDIA_PLAY_PAUSE, MOD_NOREPEAT, "toggle", "mediaToggle"},
     // Volume keys intentionally repeat while held; transport keys do not.
-    {7, VK_VOLUME_UP, 0, "volumeUp", "volumeUp"},
-    {8, VK_VOLUME_DOWN, 0, "volumeDown", "volumeDown"}
+    // They stay unregistered while the window is inactive so the OS keeps
+    // handling system volume (matching VK_VOLUME_MUTE, which is never taken).
+    {7, VK_VOLUME_UP, 0, "volumeUp", "volumeUp", false, false, true},
+    {8, VK_VOLUME_DOWN, 0, "volumeDown", "volumeDown", false, false, true}
 };
 void registerPlaybackHotkeys(HWND h) {
-    for (auto& key : playbackHotkeys)
+    for (auto& key : playbackHotkeys) {
+        if (key.focusOnly) continue; // Taken on WM_ACTIVATE instead.
         key.registered = RegisterHotKey(h, key.id, key.modifiers, key.key) != FALSE;
+        // failed is only meaningful for focusOnly keys (published for them below);
+        // media keys always attempt registration at startup.
+    }
+}
+// Returns true when the volume-key state changed (so the caller republishes status).
+bool setVolumeHotkeys(HWND h, bool active) {
+    bool changed = false;
+    for (auto& key : playbackHotkeys) {
+        if (!key.focusOnly) continue;
+        if (active) {
+            if (!key.registered) {
+                changed = true;
+                key.registered = RegisterHotKey(h, key.id, key.modifiers, key.key) != FALSE;
+                key.failed = !key.registered;
+            }
+        } else {
+            if (key.registered) { UnregisterHotKey(h, key.id); key.registered = false; changed = true; }
+            // failed stays sticky while unfocused: the conflicting program still
+            // holds the key, so the notice outlives the focus change and only a
+            // successful re-registration clears it.
+        }
+    }
+    return changed;
 }
 void unregisterPlaybackHotkeys(HWND h) {
     for (auto& key : playbackHotkeys) {
@@ -292,8 +320,11 @@ void publishHotkeys(const string& result, bool hasResult, int captureRequest) {
         if (i) json += ',';
         json += quotedJson(actions[i]) + ":" + (hotkeySettings->registered()[i] ? "true" : "false");
     }
-    for (const auto& key : playbackHotkeys)
+    for (const auto& key : playbackHotkeys) {
         json += "," + quotedJson(key.status) + ":" + (key.registered ? "true" : "false");
+        if (key.focusOnly) // Only volume keys report a real foreground conflict.
+            json += "," + quotedJson(string(key.status) + "Failed") + ":" + (key.failed ? "true" : "false");
+    }
     json += "},\"hotkeyConfig\":[";
     for (size_t i = 0; i < 3; ++i) {
         if (i) json += ',';
@@ -1145,7 +1176,10 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         for (const auto& key : playbackHotkeys) {
-            if (!key.registered || w != static_cast<WPARAM>(key.id)) continue;
+            if (w != static_cast<WPARAM>(key.id)) continue;
+            // Deliver by id regardless of the registered flag: the OS only sends
+            // WM_HOTKEY for live registrations, while the native test harness
+            // posts ids 7/8 directly even while the volume keys are unfocused.
             postPlaybackShortcut(key.action);
             break;
         }
@@ -1200,12 +1234,16 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (LOWORD(l) == WM_CONTEXTMENU) trayMenu(h, {GET_X_LPARAM(w), GET_Y_LPARAM(w)});
         }
         return 0;
-    case WM_ACTIVATE:
-        if (LOWORD(w) == WA_INACTIVE && hotkeySettings && hotkeySettings->capturing()) {
+    case WM_ACTIVATE: {
+        const bool inactive = LOWORD(w) == WA_INACTIVE;
+        if (inactive && hotkeySettings && hotkeySettings->capturing()) {
             hotkeySettings->capture(false);
             publishHotkeys();
         }
+        // Hand the volume keys back to the OS while unfocused; hide → tray triggers WA_INACTIVE.
+        if (setVolumeHotkeys(h, !inactive)) publishHotkeys();
         break;
+    }
     case WM_SIZE:
         if (w != SIZE_MINIMIZED) {
             if (splash.visible()) InvalidateRect(h, nullptr, FALSE);
