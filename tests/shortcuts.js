@@ -152,6 +152,52 @@ test("media keys work in inputs, dialogs and IME without repeating or bypassing 
   assert.equal(h.actions.length, 3);
 });
 
+test("volume keys are window-scoped: no notice while unfocused, warn only on a real foreground conflict", () => {
+  const h = setup();
+  // Unfocused: volume keys are unregistered by design, so no availability notice.
+  h.shortcuts.message({hotkeys: {prev: true, next: true, toggle: true,
+    mediaPrev: true, mediaNext: true, mediaToggle: true, volumeUp: false, volumeDown: false}});
+  assert.equal(h.controls.hotkeyAvailability.hidden, true);
+  assert.equal(h.notices.length, 0);
+  assert.match(h.controls.volume.title, /窗口激活时用 VolumeUp \/ VolumeDown 调节/);
+  assert.doesNotMatch(h.controls.volume.title, /全局/);
+  // A foreground registration that was actually attempted and denied warns once.
+  h.shortcuts.message({hotkeys: {prev: true, next: true, toggle: true,
+    mediaPrev: true, mediaNext: true, mediaToggle: true,
+    volumeUp: false, volumeUpFailed: true, volumeDown: false}});
+  assert.match(h.controls.hotkeyAvailability.textContent, /VolumeUp/);
+  assert.doesNotMatch(h.controls.hotkeyAvailability.textContent, /VolumeDown/);
+  assert.equal(h.notices.length, 1);
+});
+
+test("a real volume conflict stays visible and only toasts once", () => {
+  const h = setup();
+  const base = {prev: true, next: true, toggle: true,
+    mediaPrev: true, mediaNext: true, mediaToggle: true, volumeDown: false};
+  // Occupied: warn once and list the key.
+  h.shortcuts.message({hotkeys: {...base, volumeUp: false, volumeUpFailed: true}});
+  assert.equal(h.notices.length, 1);
+  assert.equal(h.controls.hotkeyAvailability.hidden, false);
+  assert.match(h.controls.hotkeyAvailability.textContent, /VolumeUp/);
+  // Repeated status publishes while the conflict persists must not re-toast
+  // and must keep the notice on screen: occupancy does not depend on focus.
+  h.shortcuts.message({hotkeys: {...base, volumeUp: false, volumeUpFailed: true}});
+  assert.equal(h.notices.length, 1);
+  assert.equal(h.controls.hotkeyAvailability.hidden, false);
+  h.shortcuts.message({hotkeys: {...base, volumeUp: false, volumeUpFailed: true}});
+  assert.equal(h.notices.length, 1);
+  assert.equal(h.controls.hotkeyAvailability.hidden, false);
+  // A genuinely new conflict (second key) toasts again.
+  h.shortcuts.message({hotkeys: {...base, volumeUp: false, volumeUpFailed: true, volumeDownFailed: true}});
+  assert.equal(h.notices.length, 2);
+  assert.match(h.notices[1], /VolumeDown/);
+  // Conflict resolved: notice clears and a later recurrence toasts again.
+  h.shortcuts.message({hotkeys: {...base, volumeUp: true, volumeDown: true}});
+  assert.equal(h.controls.hotkeyAvailability.hidden, true);
+  h.shortcuts.message({hotkeys: {...base, volumeUp: false, volumeUpFailed: true}});
+  assert.equal(h.notices.length, 3);
+});
+
 test("media key registration conflicts are reported independently of existing chords", () => {
   const h = setup();
   h.shortcuts.message({hotkeys: {prev: true, next: true, toggle: true,
@@ -190,8 +236,9 @@ test("native volume messages and independent volume conflicts keep built-ins out
   h.shortcuts.message({shortcut: "volumeDown"});
   assert.deepEqual(h.volumeChanges, [5, -5]);
   h.shortcuts.message({hotkeys: {prev: true, next: true, toggle: true,
-    mediaPrev: true, mediaNext: true, mediaToggle: true, volumeUp: false, volumeDown: true}});
-  assert.match(h.controls.volume.title, /VolumeUp：仅窗口内；VolumeDown：全局/);
+    mediaPrev: true, mediaNext: true, mediaToggle: true,
+    volumeUp: false, volumeUpFailed: true, volumeDown: false}});
+  assert.match(h.controls.volume.title, /窗口激活时用 VolumeUp \/ VolumeDown 调节/);
   assert.match(h.controls.hotkeyAvailability.textContent, /VolumeUp/);
   assert.doesNotMatch(h.controls.hotkeyAvailability.textContent, /Ctrl \+ Alt/);
   assert.equal(h.notices.length, 1);
