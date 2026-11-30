@@ -15,7 +15,7 @@ NicoMusic 仅用于学习、研究和个人使用。项目与第三方音源服�
 ## 应用功能
 
 - **本地与直链播放**：选择、拖入单个本地音频文件，或粘贴本地路径、音频直链；支持 MP3、FLAC、WAV、AAC、M4A、OGG、Opus 等常见格式，可自定义曲名。
-- **播放控制**：播放 / 暂停、上一首 / 下一首、拖动进度、音量调节与静音；支持顺序播放、单曲循环和列表循环。
+- **播放控制**：播放 / 暂停、上一首 / 下一首、拖动进度、音量调节与静音；支持顺序播放、单曲循环、列表循环和随机播放。随机模式每轮听遍当前队列、尽量避开最近 3 首；「上一首」回到播放历史，不改变歌单顺序。
 - **音乐库与收藏**：音乐库、收藏和自建歌单均按首次导入音乐库的时间从新到旧显示；可按曲名或来源链接筛选、标记「我喜欢的」或从音乐库移除曲目。
 - **自建歌单**：创建、删除歌单，将歌曲加入多个歌单或从歌单移出；删除歌单不会删除音乐库中的歌曲。
 - **分享歌单**：在全部音乐、我喜欢的或自建歌单中点击添加按钮左侧的分享图标，选择目录，生成 `歌单名称.nicomix`；保留列表顺序，同名文件自动编号，不导出本机路径。启动桌面版一次后，可在 Windows 中双击带有专属歌单图标的 `.nicomix` 文件预览导入。也可将文件拖入播放器、在「添加」中选择，或用 `NicoMusic.exe "路径\歌单.nicomix"` 打开（[文件格式](docs/nicomix.md)）。可新建歌单，也可导入当前列表（全部音乐、我喜欢的或自建歌单），不重复入库、不覆盖原歌单、不自动播放。缺少对应音源插件的网页歌曲保留至插件装回。
@@ -27,7 +27,7 @@ NicoMusic 仅用于学习、研究和个人使用。项目与第三方音源服�
 - **插件热插拔**：在运行目录的 `plugins/` 中放入、修改或移走插件，桌面版会自动刷新。修改专注预设或来源页资源不打断播放；音源脚本、依赖或清单变更会重新加载播放引擎，不改动歌单。
 - **本地保存**：保留音乐库、自建歌单、收藏及播放模式、专注预设等偏好，重启后仍可使用。
 - **插件扩展**：音源与专注预设独立安装、卸载，无需重新编译；不安装插件也可播放本地音频和受支持的音频直链。
-- **命令行模式**：提供独立 CLI，支持添加音乐、查看列表、播放控制及循环模式，无需 WebView2。
+- **命令行模式**：提供独立 CLI，支持添加音乐、查看列表、播放控制及播放模式（`repeat shuffle` 开启随机播放），无需 WebView2。
 
 ## 发布更新
 
@@ -86,6 +86,8 @@ cmake --build build --config Release
 <summary>本地数据、测试与许可</summary>
 
 音乐库默认保存在 `%LOCALAPPDATA%\NicoMusic\library.tsv`，组合热键保存在同目录的 `hotkeys.ini`（仅含三个可编辑组合键，内置媒体键不受影响）。升级时会把旧的 `%LOCALAPPDATA%\BiliMusic` 目录整体迁移到 `%LOCALAPPDATA%\NicoMusic`，并把旧页面里的歌单、收藏和偏好一次性搬到新 origin；设置 `NICOMUSIC_HOME` 可更换数据目录。验证无插件播放：`python tests/smoke.py build/Release/NicoMusicCLI.exe`；验证无插件桌面模式：`python tests/desktop_playlists.py build/Release/NicoMusic.exe --minimal`（需先退出桌面播放器并安装 `websocket-client`）。
+
+随机播放回归：配置时加 `-DNICOMUSIC_SHUFFLE_TESTS=ON`，构建后运行 `ctest --test-dir build -C Release -R shuffle_order`；CLI 自动续播可运行 `python tests/shuffle_cli.py build/Release/NicoMusicCLI.exe`（使用本地音频）。
 
 撤销 / 重做回归：`node --test tests/edit_history.js`、`python tests/edit_history_ui.py`（无头浏览器、模拟原生消息，不操作正在运行的播放器）。配置加 `-DNICOMUSIC_HISTORY_TESTS=ON`，构建并运行 `NicoMusicHistoryTest`，验证原生导入、删除、重复歌曲保护、元数据与顺序恢复、持久保存及写入失败回滚。
 

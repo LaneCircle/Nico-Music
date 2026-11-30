@@ -96,13 +96,21 @@ char Player::playlistProtocol(int64_t id) const {
     const auto found = playlistProtocols.find(id);
     return found != playlistProtocols.end() ? found->second : 'b';
 }
-void Player::appendPlaylistEntry(const std::string& target, const std::string& url) {
+int64_t Player::appendPlaylistEntry(const std::string& target, const std::string& url) {
     command({"loadfile", target.c_str(), "append"});
     const auto id = playlistId(integer("playlist-count", 0) - 1);
     if (id >= 0) {
         playlistUrls[id] = url;
         playlistProtocols[id] = target.rfind("nm-", 0) == 0 ? 'n' : 'b';
     }
+    return id;
+}
+std::pair<int64_t, std::string> Player::keepCurrentPlaylistEntry() {
+    command({"playlist-clear"});
+    const auto kept = playlistId(0);
+    for (const auto& entry : playlistUrls)
+        if (entry.first != kept) retiredEntries.push_back(entry.first);
+    return {kept, playlistUrl(kept)};
 }
 void Player::removePlaylistEntry(int position) {
     const auto id = playlistId(position);
@@ -152,7 +160,9 @@ std::optional<std::string> Player::takeCollection() {
     return std::move(reply.rows);
 }
 
-std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates, WarningChanges& warnings, const ClientMessageSink& sink) {
+std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates, WarningChanges& warnings,
+                                                   const ClientMessageSink& sink, int64_t* finishedEntry) {
+    if (finishedEntry) *finishedEntry = -1;
     std::optional<PlaybackError> result;
     for (;;) {
         const auto* ev = waitEvent(ctx, 0);
@@ -218,6 +228,7 @@ std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates
         if (ev->event_id == MPV_EVENT_END_FILE) {
             const auto* end = static_cast<const mpv_event_end_file*>(ev->data);
             const auto id = end->playlist_entry_id;
+            if (finishedEntry && end->reason == MPV_END_FILE_REASON_EOF) *finishedEntry = id;
             const bool loading = loadingEntry == id;
             const auto url = currentEntry == id ? currentUrl : playlistUrl(id);
             if (end->reason == MPV_END_FILE_REASON_ERROR && !(loading && cancelledLoad)) {

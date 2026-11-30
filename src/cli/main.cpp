@@ -1,5 +1,7 @@
 #include "../library/station.hpp"
 #include "../plugins/plugin_snapshot.hpp"
+#include <chrono>
+#include <future>
 static string clockText(double t) {
     if (t < 0)
         return "--:--";
@@ -52,7 +54,7 @@ class Terminal : public Station {
                 if (auto preview = previewCollection()) {
                     cout << "确认导入合集中的 " << preview->size() << " 首歌曲？[y/N] " << std::flush;
                     string answer;
-                    if (!readLine(answer) || (trim(answer) != "y" && trim(answer) != "Y")) {
+                    if (!readWhilePlaying(answer) || (trim(answer) != "y" && trim(answer) != "Y")) {
                         cout << "已取消导入。\n";
                         return;
                     }
@@ -91,11 +93,20 @@ class Terminal : public Station {
     }
 
   public:
+    bool readWhilePlaying(string& line) {
+        if (repeatMode() != "shuffle") return readLine(line);
+        // Keep Station on this thread; only the blocking input read moves off it.
+        auto input = std::async(std::launch::async, [&] { return readLine(line); });
+        while (input.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout) {
+            if (auto err = errors(); !err.empty()) cout << '\n' << err << '\n' << std::flush;
+        }
+        return input.get();
+    }
     static void help() {
         cout << "来源  sources 查看插件  |  open [@来源 或 网址]  |  search [@来源] 关键词\n"
                 "歌单  add <网址> [曲名]  |  list 查看  |  del <序号> 删除（先停止）\n"
                 "播放  play <序号>  |  直接粘贴网址加入并播放  |  next / prev 切歌\n"
-                "循环  repeat off 顺序播放  |  repeat one 单曲循环  |  repeat all 列表循环\n"
+                "模式  repeat off 顺序播放  |  repeat one 单曲循环  |  repeat all 列表循环  |  repeat shuffle 随机播放\n"
                 "控制  pause 暂停/继续  |  vol <0-100>  |  seek <相对秒数，可负>\n"
                 "其他  status 状态  |  stop 停止  |  help 帮助  |  quit 退出\n";
     }
@@ -149,8 +160,8 @@ class Terminal : public Station {
         else if (cmd == "next" || cmd == "prev") {
             int current = active();
             int delta = cmd == "next" ? 1 : -1;
-            if (current >= 0) {
-                if (adjacent(queuePosition(), delta) < 0) throw std::runtime_error("已到播放队列边界");
+            if (current >= 0 || repeatMode() == "shuffle") {
+                if (!canStep(delta)) throw std::runtime_error("已到播放队列边界");
                 step(delta);
                 cout << "已选择 #" << lastIndex()+1 << ' ' << entries()[lastIndex()].name << '\n';
             } else {
@@ -160,7 +171,8 @@ class Terminal : public Station {
             }
         } else if (cmd == "repeat") {
             if (!arg.empty()) setRepeat(arg);
-            cout << (repeatMode() == "all" ? "列表循环" : repeatMode() == "one" ? "单曲循环" : "顺序播放") << '\n';
+            cout << (repeatMode() == "shuffle" ? "随机播放" : repeatMode() == "all" ? "列表循环" :
+                     repeatMode() == "one" ? "单曲循环" : "顺序播放") << '\n';
         } else if (cmd == "stop") {
             stop();
             cout << "已停止。\n";
@@ -198,7 +210,7 @@ int main() {
         cout << "● NicoMusic  /  音乐播放器\n";
         Terminal::help();
         string line;
-        while (cout << "\nNicoMusic > " << std::flush, readLine(line)) {
+        while (cout << "\nNicoMusic > " << std::flush, station.readWhilePlaying(line)) {
             try {
                 PluginSnapshot plugins(appDir() / L"plugins", false);
                 if (stamps != plugins.sourceFiles) {

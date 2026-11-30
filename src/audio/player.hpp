@@ -10,6 +10,7 @@
 #include <vector>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 // Resolve the stable C client API at run time; browsing does not need the DLL.
 class Player {
@@ -56,8 +57,10 @@ public:
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
     void command(std::initializer_list<const char*> args);
-    void appendPlaylistEntry(const std::string& target, const std::string& url);
+    int64_t appendPlaylistEntry(const std::string& target, const std::string& url);
     void removePlaylistEntry(int position);
+    // Keeps the active entry without restarting it, and returns its ID and original URL.
+    std::pair<int64_t, std::string> keepCurrentPlaylistEntry();
     std::string str(const char* property) const;
     int64_t integer(const char* property, int64_t fallback = -1) const;
     double seconds(const char* property) const;
@@ -74,5 +77,6 @@ public:
     using ClientMessageSink = std::function<void(const mpv_event_client_message&)>;
     // Last result per original URL since the previous poll; an empty message clears a warning.
     using WarningChanges = std::unordered_map<std::string, std::string>;
-    std::optional<PlaybackError> poll(std::vector<Metadata>& updates, WarningChanges& warnings, const ClientMessageSink& sink = {});
+    std::optional<PlaybackError> poll(std::vector<Metadata>& updates, WarningChanges& warnings,
+                                      const ClientMessageSink& sink = {}, int64_t* finishedEntry = nullptr);
 };

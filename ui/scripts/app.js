@@ -589,7 +589,8 @@ $("prev").onclick = () => send("prev");
 const repeatModes = {
   off: {label: "顺序播放", icon: "order", next: "one"},
   one: {label: "单曲循环", icon: "repeatOne", next: "all"},
-  all: {label: "列表循环", icon: "repeat", next: "off"},
+  all: {label: "列表循环", icon: "repeat", next: "shuffle"},
+  shuffle: {label: "随机播放", icon: "shuffle", next: "off"},
 };
 $("repeat").onclick = () => send("repeat " + repeatModes[state.repeat || "off"].next);
 function renderRepeat() {
@@ -1036,7 +1037,7 @@ if (bridge) {
   let mode = "off";
   try {
     const saved = localStorage.getItem("repeatMode");
-    if (saved === "one" || saved === "all") mode = saved;
+    if (saved === "one" || saved === "all" || saved === "shuffle") mode = saved;
   } catch {}
   send("ready " + mode);
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "../audio/player.hpp"
 #include "../plugins/sources.hpp"
+#include "shuffle.hpp"
 #include <shellapi.h>
 #include <algorithm>
 #include <charconv>
@@ -145,8 +146,15 @@ class Station
         p.command({"set", "loop-playlist", mode == "all" ? "inf" : "no"});
     }
     int cursor = 0;
-    std::vector<int> queue; // mpv positions -> library indices
+    std::vector<int> queue; // Logical order; mirrors mpv only in non-shuffle modes.
     bool queueValid = false, wholeLibrary = true;
+    ShuffleOrder shuffle;
+    int64_t shuffleEntry = -1;
+
+    bool shuffling() const { return repeat == "shuffle"; }
+    bool queueMatchesEngine() const {
+        return queueValid && player && (shuffling() || player->integer("playlist-count") == queueSize());
+    }
 
 public:
     const SourceRegistry &providers() const { return sources; }
@@ -160,6 +168,7 @@ public:
         const auto volume = player ? player->integer("volume", 70) : 70;
         const bool hadEngine = bool(player);
         player.reset(); queueValid = false; queue.clear(); metadataQueue.clear();
+        shuffle.clear(); shuffleEntry = -1;
         sources = std::move(next);
         if (!hadEngine) { if (rescanMetadata) queueMissingCovers(); return; }
         queueMissingCovers();
@@ -194,12 +203,47 @@ private:
             return std::runtime_error("找不到本地文件，可能已移动或删除");
         return std::runtime_error("未安装支持此文件格式的来源插件");
     }
-    void appendForPlayback(Player &p, const string &url)
+    int64_t appendForPlayback(Player &p, const string &url)
     {
         auto target = sources.route(url);
         if (target.empty())
             throw unavailable(url);
-        p.appendPlaylistEntry(target, url);
+        return p.appendPlaylistEntry(target, url);
+    }
+    void playAt(Player &p, int position, int index) {
+        p.command({"playlist-play-index", std::to_string(position).c_str()});
+        cursor = index;
+        p.command({"set", "pause", "no"});
+    }
+    void playShuffled(Player &p, int index) {
+        // Queue one entry so neither normal EOF nor a load failure can start the
+        // next song in visible order. Fresh mpv IDs distinguish stale EOF events.
+        shuffleEntry = -1;
+        p.command({"stop"});
+        shuffleEntry = appendForPlayback(p, tracks[index].url);
+        playAt(p, 0, index);
+    }
+    void switchShuffle(Player &p, bool enable) {
+        // When restoring native order, do not let EOF advance through a partially rebuilt playlist.
+        const bool resume = !enable && p.str("pause") == "no";
+        if (resume) p.command({"set", "pause", "yes"});
+        const auto [id, url] = p.keepCurrentPlaylistEntry();
+        const auto it = std::find_if(queue.begin(), queue.end(), [&](int i) { return tracks[i].url == url; });
+        const int position = it == queue.end() ? -1 : static_cast<int>(it - queue.begin());
+        if (id >= 0 && position < 0) p.command({"stop"}); // No longer represented in the logical queue.
+        if (enable) {
+            if (position >= 0) {
+                cursor = *it;
+                shuffle.select(cursor);
+                shuffleEntry = id;
+            }
+        } else {
+            for (int i = 0; i < queueSize(); ++i)
+                if (i != position) appendForPlayback(p, tracks[queue[i]].url);
+            // mpv inserts before the destination; passing the count moves to the end.
+            if (position > 0) p.command({"playlist-move", "0", std::to_string(position + 1).c_str()});
+        }
+        if (resume) p.command({"set", "pause", "no"});
     }
     void queueMetadata(const string &url)
     {
@@ -267,7 +311,8 @@ public:
             return {};
         std::vector<Player::Metadata> updates;
         Player::WarningChanges warningChanges;
-        auto failure = player->poll(updates, warningChanges, sink);
+        int64_t finished = -1;
+        auto failure = player->poll(updates, warningChanges, sink, shuffling() ? &finished : nullptr);
         for (const auto& [url, message] : warningChanges) {
             bool changed = false;
             if (message.empty()) changed = playbackWarnings.erase(url) != 0;
@@ -281,6 +326,11 @@ public:
         std::string err;
         if (playback) *playback = std::move(failure);
         else if (failure) err = std::move(failure->message);
+        if (finished >= 0 && finished == shuffleEntry) {
+            shuffleEntry = -1;
+            try { step(1); }
+            catch (const std::exception& e) { err = e.what(); }
+        }
         if (updates.empty())
             return err;
         auto copy = tracks;
@@ -330,8 +380,12 @@ public:
     {
         if (!queueValid || !player)
             return -1;
-        auto pos = player->integer("playlist-pos");
-        return pos >= 0 && pos < static_cast<int>(queue.size()) ? static_cast<int>(pos) : -1;
+        const auto pos = player->integer("playlist-pos");
+        if (pos < 0) return -1;
+        if (!shuffling()) return pos < queueSize() ? static_cast<int>(pos) : -1;
+        if (shuffleEntry < 0) return -1;
+        const auto it = std::find(queue.begin(), queue.end(), cursor);
+        return it == queue.end() ? -1 : static_cast<int>(it - queue.begin());
     }
     int active() const
     {
@@ -359,14 +413,25 @@ public:
     const string &repeatMode() const { return repeat; }
     void setRepeat(const string &mode)
     {
-        if (mode != "off" && mode != "one" && mode != "all")
-            throw std::runtime_error("无效的循环模式");
-        if (mode == repeat)
-            return;
-        if (player)
-            applyRepeat(*player, mode);
+        if (mode != "off" && mode != "one" && mode != "all" && mode != "shuffle")
+            throw std::runtime_error("无效的播放模式");
+        if (mode == repeat) return;
+        const bool enable = mode == "shuffle";
+        if (enable != shuffling()) {
+            shuffle.clear(); shuffleEntry = -1;
+            if (queueValid && player) {
+                try { switchShuffle(*player, enable); }
+                catch (...) {
+                    queueValid = false;
+                    try { player->command({"stop"}); } catch (...) {}
+                    throw;
+                }
+            }
+        }
+        if (player) applyRepeat(*player, mode);
         repeat = mode;
     }
+private:
     int adjacent(int pos, int delta) const
     {
         if (pos < 0 || queueSize() < 2)
@@ -378,14 +443,21 @@ public:
             return -1;
         return delta > 0 ? 0 : queueSize() - 1;
     }
+public:
+    bool canStep(int delta) const {
+        if (!shuffling()) return adjacent(queuePosition(), delta) >= 0;
+        return queueValid && (delta < 0 ? shuffle.canPrevious() : shuffle.canNext(queue));
+    }
     void step(int delta)
     {
-        int next = adjacent(queuePosition(), delta);
-        if (next < 0)
-            return;
-        player->command({"playlist-play-index", std::to_string(next).c_str()});
-        player->command({"set", "pause", "no"});
-        cursor = queue[next];
+        if (shuffling()) {
+            if (!queueValid) return;
+            const int track = delta < 0 ? shuffle.previous() : shuffle.next(queue);
+            if (track >= 0) playShuffled(*player, track);
+        } else {
+            const int next = adjacent(queuePosition(), delta);
+            if (next >= 0) playAt(*player, next, queue[next]);
+        }
     }
     void playSelection(int i, const std::vector<int> &order, bool full = false)
     {
@@ -406,19 +478,26 @@ public:
             throw std::runtime_error("曲目不在当前歌单中");
         try {
             auto &p = engine();
-            if (!queueValid || queue != playable || p.integer("playlist-count") != static_cast<int>(playable.size()))
-            {
-                queueValid = false;
-                p.command({"stop"});
-                for (int index : playable)
-                    appendForPlayback(p, tracks.at(index).url);
-                queue = playable;
+            if (shuffling()) {
+                // Sorting the same queue is not a new listening session.
+                const bool sameQueue = queueValid && (queue == playable || (queue.size() == playable.size() &&
+                    std::unordered_set<int>(queue.begin(), queue.end()) == std::unordered_set<int>(playable.begin(), playable.end())));
+                playShuffled(p, i);
+                if (!sameQueue) shuffle.clear();
+                shuffle.select(i);
+                queue = std::move(playable);
                 queueValid = true;
+            } else {
+                if (!queueMatchesEngine() || queue != playable) {
+                    queueValid = false;
+                    p.command({"stop"});
+                    for (int index : playable) appendForPlayback(p, tracks[index].url);
+                    queue = playable;
+                    queueValid = true;
+                }
+                playAt(p, static_cast<int>(it - playable.begin()), i);
             }
             wholeLibrary = full;
-            p.command({"playlist-play-index", std::to_string(it - playable.begin()).c_str()});
-            p.command({"set", "pause", "no"});
-            cursor = i;
         } catch (const std::exception& failure) {
             playbackWarnings[url] = failure.what();
             throw;
@@ -477,12 +556,12 @@ public:
             save(copy);
             tracks.swap(copy);
             for (int i = before; i < count(); ++i) queueMetadata(tracks[i].url);
-            if (wholeLibrary && queueValid && player->integer("playlist-count") == queueSize()) {
+            if (wholeLibrary && queueMatchesEngine()) {
                 queueValid = false;
                 try {
                     for (int i = before; i < count(); ++i) {
                         if (sources.route(tracks[i].url).empty()) continue;
-                        appendForPlayback(*player, tracks[i].url);
+                        if (!shuffling()) appendForPlayback(*player, tracks[i].url);
                         queue.push_back(i);
                     }
                     queueValid = true;
@@ -526,10 +605,10 @@ public:
         copy.push_back({url, name.empty() ? url : printable(name), std::nullopt});
         save(copy);
         tracks.swap(copy);
-        if (wholeLibrary && queueValid && player && player->integer("playlist-count") == queueSize())
+        if (wholeLibrary && queueMatchesEngine())
         {
             queueValid = false;
-            appendForPlayback(*player, url);
+            if (!shuffling()) appendForPlayback(*player, url);
             queue.push_back(count() - 1);
             queueValid = true;
         }
@@ -571,6 +650,7 @@ public:
                 cursor = i;
             player->command({"stop"});
             queueValid = false;
+            shuffle.clear(); shuffleEntry = -1;
         }
     }
     void erase(int i)
@@ -599,7 +679,7 @@ public:
         std::vector<int> remap(count(), -1);
         for (int i = 0; i < count(); ++i)
             if (auto found = indices.find(tracks[i].url); found != indices.end()) remap[i] = found->second;
-        bool mirrored = queueValid && player && player->integer("playlist-count") == queueSize();
+        const bool mirrored = queueMatchesEngine();
         save(replacement); // Persist once; no in-memory or queue change on disk failure.
         tracks.swap(replacement);
         for (auto it = playbackWarnings.begin(); it != playbackWarnings.end();) {
@@ -609,17 +689,24 @@ public:
         metadataQueue.erase(std::remove_if(metadataQueue.begin(), metadataQueue.end(),
                                            [&](const string &url) { return !indices.count(url); }),
                             metadataQueue.end());
+        const int previous = shuffle.current();
         cursor = 0;
         queueValid = false;
         if (mirrored)
         {
             try
             {
-                // Remove from the back so positions passed to mpv remain valid.
-                for (int pos = queueSize() - 1; pos >= 0; --pos)
-                {
-                    if (remap[queue[pos]] < 0)
-                        player->removePlaylistEntry(pos);
+                if (shuffling()) {
+                    if (previous >= 0 && remap[previous] < 0) {
+                        player->command({"stop"});
+                        shuffleEntry = -1;
+                    }
+                    shuffle.remap(remap);
+                    if (shuffle.current() >= 0) cursor = shuffle.current();
+                } else {
+                    // Remove from the back so positions passed to mpv remain valid.
+                    for (int pos = queueSize() - 1; pos >= 0; --pos)
+                        if (remap[queue[pos]] < 0) player->removePlaylistEntry(pos);
                 }
                 for (int &i : queue)
                     i = remap[i];
@@ -638,6 +725,7 @@ public:
             try { player->command({"stop"}); } catch (...) {}
             queue.clear();
         }
+        if (!queueValid) { shuffle.clear(); shuffleEntry = -1; }
         for (const auto& track : tracks)
             if (!track.thumbnail) queueMetadata(track.url);
     }

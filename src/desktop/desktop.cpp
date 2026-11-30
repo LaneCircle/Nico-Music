@@ -453,10 +453,9 @@ void publish(bool library, string err = {}, string imported = {}, bool queueChan
                   ",\"paused\":" + (p && p->str("pause") == "yes" ? "true" : "false") +
                   ",\"playing\":" + (i >= 0 && p->str("core-idle") == "no" ? "true" : "false") +
                   ",\"title\":" + quotedJson(i >= 0 ? p->str("media-title") : "");
-    auto pos = station->queuePosition();
     data += ",\"repeat\":" + quotedJson(station->repeatMode()) +
-            ",\"canPrev\":" + (station->adjacent(pos,-1) >= 0 ? "true" : "false") +
-            ",\"canNext\":" + (station->adjacent(pos,1) >= 0 ? "true" : "false");
+            ",\"canPrev\":" + (station->canStep(-1) ? "true" : "false") +
+            ",\"canNext\":" + (station->canStep(1) ? "true" : "false");
     if (library || queueChanged) {
         data += ",\"queue\":[";
         bool first = true;

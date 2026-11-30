@@ -23,6 +23,7 @@ const iconGlyphs = {
   order: '<path d="M4 6h11M4 12h11M4 18h16m-4-4 4 4-4 4"/>',
   repeat: '<path d="M4 10V8a2 2 0 0 1 2-2h14m-3-3 3 3-3 3M20 14v2a2 2 0 0 1-2 2H4m3 3-3-3 3-3"/>',
   repeatOne: '<path d="M4 10V8a2 2 0 0 1 2-2h14m-3-3 3 3-3 3M20 14v2a2 2 0 0 1-2 2H4m3 3-3-3 3-3M11 11l2-1v5"/>',
+  shuffle: '<path d="M4 6h2c1.6 0 2.6 1.2 3.7 2.8M4 18h2c4 0 5.5-12 10-12h4m-3-3 3 3-3 3m-3 7c.6 1.1 1.3 2 2.8 2H20m-3-3 3 3-3 3"/>',
   prev: '<path d="M5 5v14" stroke-width="2.5"/><path d="m18 5-10 7 10 7z" fill="currentColor"/>',
   next: '<path d="M19 5v14" stroke-width="2.5"/><path d="m6 5 10 7-10 7z" fill="currentColor"/>',
   volume: '<path d="M4 9h4l5-4v14l-5-4H4zM16 9q3 3 0 6m3-9q5 6 0 12"/>',
