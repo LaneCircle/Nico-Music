@@ -45,7 +45,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 exe = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     root = Path(tmp)
-    minimal = any(flag in sys.argv for flag in ('--minimal', '--broken-preset', '--hot-plugins', '--spectrum'))
+    minimal = any(flag in sys.argv for flag in ('--minimal', '--broken-preset', '--hot-plugins', '--spectrum', '--equalizer'))
     if minimal:
         app = root / 'standalone'
         app.mkdir()
@@ -114,6 +114,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         def js(expr):
             return cdp('Runtime.evaluate', {'expression': expr, 'returnByValue': True})['result'].get('value')
         until(lambda: js('document.querySelectorAll(".row").length===3'))
+        if '--equalizer' in sys.argv:
+            from equalizer_ui import exercise
+            exercise(profile, js, cdp, until)
+            sys.exit(0)
         if '--nicomix' in sys.argv:
             from nicomix_ui import exercise
             exercise(exe, root, profile, proc, js, cdp, until)

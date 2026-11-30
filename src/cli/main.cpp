@@ -108,6 +108,7 @@ class Terminal : public Station {
                 "播放  play <序号>  |  直接粘贴网址加入并播放  |  next / prev 切歌\n"
                 "模式  repeat off 顺序播放  |  repeat one 单曲循环  |  repeat all 列表循环  |  repeat shuffle 随机播放\n"
                 "控制  pause 暂停/继续  |  vol <0-100>  |  seek <相对秒数，可负>\n"
+                "均衡  eq 查看  |  eq list 预设  |  eq <预设ID|off|custom>  |  eq custom <前级> <10 段增益 dB>\n"
                 "其他  status 状态  |  stop 停止  |  help 帮助  |  quit 退出\n";
     }
     bool dispatch(const string &input) {
@@ -168,6 +169,16 @@ class Terminal : public Station {
                 int next = lastIndex() + delta;
                 if (repeatMode() == "all" && count()) next = (next + count()) % count();
                 play(next);
+            }
+        } else if (cmd == "eq") {
+            if (arg == "list") {
+                for (const auto& p : eq::presets) cout << p.id << "  " << p.label << '\n';
+            } else {
+                if (!arg.empty()) setEqualizer(arg);
+                const auto& state = equalizerSettings();
+                cout << "均衡器：" << state.mode;
+                if (const auto* curve = state.active()) cout << "（前级及 10 段 dB） " << eq::values(*curve);
+                cout << '\n';
             }
         } else if (cmd == "repeat") {
             if (!arg.empty()) setRepeat(arg);

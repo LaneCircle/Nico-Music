@@ -887,6 +887,7 @@ function sync() {
 }
 const playbackShortcuts = createPlaybackShortcuts(toast, delta => send("volume-step " + delta));
 const appSettings = createSettings({shortcuts: playbackShortcuts, send, notify: toast, desktop: !!bridge});
+const equalizerPanel = createEqualizerPanel(send);
 const sourceCredentials = createSourceCredentials({send, desktop: !!bridge});
 const pluginSettings = createPluginSettings(sourceCredentials);
 editHistory = createEditHistory({storage: localStorage, snapshot: membershipSnapshot, restore: restoreMembership,
@@ -917,6 +918,7 @@ const updateChecker = createUpdateChecker({send, notify: toast, desktop: !!bridg
   storage: {getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value)}});
 bridge?.addEventListener("message", (e) => {
   const msg = e.data;
+  if (msg.equalizer) { equalizerPanel.message(msg.equalizer); return; }
   if (msg.sourceCredential) { sourceCredentials.reply(msg.sourceCredential); return; }
   if (msg.mixPreview) { previewMix(msg.mixPreview); return; }
   if (msg.mixNotice) { toast(msg.mixNotice); return; }

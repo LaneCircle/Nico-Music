@@ -1,0 +1,8 @@
+The 18 equalizer presets, preamp values and center frequencies in NicoMusic
+come from VideoLAN VLC 3.0.21, modules/audio_filter/equalizer_presets.h:
+https://github.com/videolan/vlc/blob/3.0.21/modules/audio_filter/equalizer_presets.h
+Copyright (C) 2004 VLC authors and VideoLAN. Author: Laurent Aimar.
+Licensed under the GNU Lesser General Public License, version 2.1 or later
+(see COPYING.LIB.txt). The numeric table was reformatted, values effectively
+equal to zero were rounded to zero, and Chinese labels were added.
+NicoMusic renders these curves using libmpv/FFmpeg, not the VLC audio engine.

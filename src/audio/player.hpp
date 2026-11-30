@@ -1,4 +1,5 @@
 #pragma once
+#include "equalizer.hpp"
 #include <windows.h>
 #include <mpv/client.h>
 #include <filesystem>
@@ -21,6 +22,7 @@ class Player {
     decltype(&mpv_terminate_destroy) destroy{};
     decltype(&mpv_set_option_string) option{};
     decltype(&mpv_command) run{};
+    std::string equalizerFilter;
     std::string resumePath;
     double resumeTime = -1;
     uint64_t nextRequest = 1;
@@ -57,6 +59,7 @@ public:
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
     void command(std::initializer_list<const char*> args);
+    void setEqualizer(const eq::Curve* curve);
     int64_t appendPlaylistEntry(const std::string& target, const std::string& url);
     void removePlaylistEntry(int position);
     // Keeps the active entry without restarting it, and returns its ID and original URL.

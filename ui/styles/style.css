@@ -368,6 +368,52 @@ dialog.sheet::backdrop { background: #25263138; backdrop-filter: blur(10px); }
 #settings .settingsNotice { padding: 10px 12px; border-radius: 12px; color: #a65b24; background: #fff2df; overflow-wrap: anywhere; }
 #settingsGeneral, #about { padding: 18px; border: 1px solid #3c3c4310; border-radius: 18px; background: #ffffffd9; }
 #settingsGeneral h3, #about > h3 { margin-bottom: 8px; }
+#eqDialog {
+  --eq-ink: #49454e; --eq-muted: #706c76; --eq-line: #dcd9df;
+  width: min(576px, calc(100vw - 32px)); max-height: calc(100dvh - var(--bar) - 24px);
+  margin: auto auto calc(var(--bar) + 8px); color: var(--eq-ink);
+}
+#eqDialog[open] { display: flex; flex-direction: column; }
+.eqBody { container-type: inline-size; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px var(--sheet-inset) var(--sheet-inset); }
+#eqMode { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; min-width: 0; margin: 0 var(--sheet-inset); padding: 4px; border: 0; border-radius: 13px; background: #76768012; }
+#eqDialog label { margin: 0; }
+#eqDialog :is(#eqMode, #eqPresets) label { position: relative; min-width: 0; font-size: 13px; font-weight: 500; }
+#eqDialog input[type=radio] { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#eqDialog input[type=radio] + span { display: grid; place-items: center; min-height: 34px; padding: 4px; border-radius: 9px; text-align: center; }
+#eqMode span { color: var(--eq-muted); }
+#eqMode input:checked + span { background: white; color: var(--eq-ink); font-weight: 600; box-shadow: 0 1px 4px #24232d18; }
+#eqDialog input:focus-visible + span, #eqDialog :is(button,input[type=range]):focus-visible { outline: 2px solid var(--eq-muted); outline-offset: 1px; }
+.eqHeading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.eqHeading h3, .eqPreamp label { font-size: 13px; font-weight: 600; }
+.eqHeading h3 { margin: 0; }
+.eqHeading small, #eqDialog .eqNote { color: var(--eq-muted); font-size: 12px; font-weight: 400; }
+#eqPresets { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+#eqPresets span { background: #ffffffbc; border: 1px solid #3c3c4314; }
+#eqPresets input:hover + span { border-color: #a7a3ae; }
+#eqPresets input:checked + span { background: var(--eq-ink); border-color: var(--eq-ink); color: white; font-weight: 600; }
+.eqPreamp { display: grid; grid-template-columns: auto minmax(0, 1fr) 8ch; align-items: center; gap: 12px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--eq-line); }
+#eqDialog output { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--eq-ink); white-space: nowrap; }
+.eqPreamp output { text-align: right; }
+#eqReset { padding: 4px 9px; color: var(--eq-muted); font-size: 12px; border-radius: 7px; }
+#eqReset:not(:disabled):hover { background: #76768012; }
+#eqBands { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); padding: 12px 6px; border-radius: 14px; background: #ffffffbd; }
+.eqBand { display: grid; justify-items: center; align-items: center; gap: 5px; min-width: 0; }
+#eqDialog .eqBand label { color: var(--eq-muted); font-weight: 500; font-size: 11px; white-space: nowrap; }
+#eqDialog input[type=range] { appearance: none; padding: 0; border: 0; margin: 0; width: 100%; border-radius: 5px; }
+#eqDialog input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border: 2px solid #716d76; background: white; box-shadow: 0 1px 2px #24232d22; }
+#eqPreamp { height: 26px; background: linear-gradient(var(--eq-line),var(--eq-line)) center / calc(100% - 14px) 3px no-repeat; }
+#eqDialog .eqBand input { writing-mode: vertical-lr; direction: rtl; height: 92px;
+  background: linear-gradient(var(--eq-line),var(--eq-line)) center / 3px calc(100% - 14px) no-repeat,
+              linear-gradient(#bdb9c3,#bdb9c3) center / 100% 1px no-repeat; }
+#eqDialog .eqBand input::-webkit-slider-runnable-track { width: 14px; }
+#eqDialog .eqNote { margin: 10px 0 0; }
+#eqDialog #eqError { margin: 10px 0 0; color: #a65b24; font-size: 13px; }
+@container (max-width: 460px) { #eqPresets { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 395px) { #eqBands { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 10px; } }
+@media (forced-colors: active) {
+  #eqDialog input[type=radio]:checked + span { outline: 2px solid Highlight; outline-offset: -2px; }
+  #eqDialog input[type=range] { appearance: auto; }
+}
 #settingsPlugins { container-type: inline-size; }
 .pluginToolbar, #pluginVersionsTitle { display: flex; align-items: center; gap: 8px; }
 .pluginToolbar { justify-content: space-between; flex-wrap: wrap; margin: 0 2px 12px; }
@@ -852,11 +898,15 @@ footer {
 }
 .transportButtons {
   justify-content: center;
-  gap: 18px;
+  gap: min(18px, 5%);
 }
+/* Balance the EQ button on the right without moving the central play button. */
+.transportButtons::before { content: ""; flex: 0 0 30px; }
 .transportButtons .icon {
   color: #47434b;
 }
+body:not([data-focus-preset]) #eqButton { color: #716d76; }
+#eqButton[data-enabled] circle { fill: currentColor; }
 .toggle {
   width: 38px;
   height: 38px;

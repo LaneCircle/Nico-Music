@@ -83,6 +83,14 @@ void Player::command(std::initializer_list<const char*> args) {
         for (const auto& entry : playlistUrls) retiredEntries.push_back(entry.first);
     }
 }
+void Player::setEqualizer(const eq::Curve* curve) {
+    auto filter = curve ? eq::filter(*curve) : std::string{};
+    if (filter == equalizerFilter) return;
+    // Adding the same label replaces it in place, without touching plugin filters.
+    if (filter.empty()) command({"af", "remove", "@nicomusic-eq"});
+    else command({"af", "add", filter.c_str()});
+    equalizerFilter = std::move(filter);
+}
 int64_t Player::playlistId(int64_t position) const {
     return position < 0 ? -1 : integer(("playlist/" + std::to_string(position) + "/id").c_str());
 }

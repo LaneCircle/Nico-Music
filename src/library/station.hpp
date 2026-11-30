@@ -134,6 +134,8 @@ static string encode(const string &s)
 class Station
 {
     fs::path file = libraryFile();
+    fs::path eqFile = file.parent_path() / L"equalizer.ini";
+    eq::Settings equalizer = eq::load(eqFile);
     SourceRegistry sources{appDir() / L"plugins"};
     std::vector<Track> tracks;
     std::unique_ptr<Player> player;
@@ -180,6 +182,21 @@ public:
             p.resumeAfterLoad(sources.route(tracks[index].url), position);
         }
     }
+    const eq::Settings& equalizerSettings() const { return equalizer; }
+    void previewEqualizer(const string& args) {
+        if (player) player->setEqualizer(equalizer.changed(args).active());
+    }
+    void setEqualizer(const string& args) {
+        auto next = equalizer.changed(args);
+        if (player) player->setEqualizer(next.active());
+        if (next.mode == equalizer.mode && next.custom == equalizer.custom) return;
+        try { eq::save(eqFile, next); }
+        catch (...) {
+            if (player) player->setEqualizer(equalizer.active());
+            throw;
+        }
+        equalizer = std::move(next);
+    }
     int count() const { return static_cast<int>(tracks.size()); }
     Player &engine()
     {
@@ -188,6 +205,7 @@ public:
             auto p = std::make_unique<Player>(appDir(), sources);
             if (repeat != "off")
                 applyRepeat(*p, repeat);
+            p->setEqualizer(equalizer.active());
             player = std::move(p);
         }
         return *player;

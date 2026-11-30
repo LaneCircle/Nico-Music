@@ -18,6 +18,7 @@
     <script defer src="scripts/hotkey-bindings.js"></script>
     <script defer src="scripts/shortcuts.js"></script>
     <script defer src="scripts/settings.js"></script>
+    <script defer src="scripts/equalizer.js"></script>
     <script defer src="scripts/source-credentials.js"></script>
     <script defer src="scripts/plugin-settings.js"></script>
     <script defer src="scripts/edit-history.js"></script>
@@ -148,6 +149,9 @@
           ><button id="next" class="icon" title="下一首（Ctrl + Alt + → / MediaNext）" aria-label="下一首" aria-keyshortcuts="Control+Alt+ArrowRight MediaTrackNext">
             <i data-icon="next"></i>
           </button>
+          <button id="eqButton" type="button" class="icon" title="均衡器" aria-label="均衡器" aria-haspopup="dialog" aria-controls="eqDialog">
+            <i data-icon="equalizer"></i>
+          </button>
         </div>
         <div class="timeline">
           <time id="elapsed">0:00</time
@@ -193,6 +197,35 @@
         </button>
       </div>
     </footer>
+    <dialog id="eqDialog" class="sheet" aria-labelledby="eqTitle">
+      <header class="sheetHeader">
+        <h2 id="eqTitle">均衡器</h2>
+        <button type="button" class="close icon" aria-label="关闭均衡器"><i data-icon="close"></i></button>
+      </header>
+      <fieldset id="eqMode" aria-label="均衡器模式" disabled>
+        <label><input type="radio" name="eqMode" value="off" checked /><span>原声</span></label>
+        <label><input type="radio" name="eqMode" value="preset" /><span>预设</span></label>
+        <label><input type="radio" name="eqMode" value="custom" /><span>自定义</span></label>
+      </fieldset>
+      <div class="eqBody slimScrollbar">
+        <p id="eqUnavailable" class="eqNote">在桌面播放器中可试听和调节音色。</p>
+        <section id="eqLibrary" aria-labelledby="eqLibraryTitle" hidden>
+          <div class="eqHeading"><h3 id="eqLibraryTitle">内置音色</h3><small>点选即可试听</small></div>
+          <div id="eqPresets" role="radiogroup" aria-labelledby="eqLibraryTitle"></div>
+        </section>
+        <section id="eqControls" aria-label="自定义调节" hidden>
+          <div class="eqPreamp">
+            <label for="eqPreamp" title="+12 dB 为原声基准">前级增益</label>
+            <input id="eqPreamp" type="range" min="-20" max="20" step="0.1" value="12" />
+            <output for="eqPreamp"></output>
+          </div>
+          <div class="eqHeading"><h3>频段增益 <small>（dB）</small></h3><button type="button" id="eqReset" disabled>全部复位</button></div>
+          <div id="eqBands" role="group" aria-label="十段频率增益"></div>
+          <p id="eqHint" class="eqNote">中线为 0 dB，双击滑杆可单独复位。松开即保存。</p>
+        </section>
+        <p id="eqError" class="settingsNotice" role="status" hidden></p>
+      </div>
+    </dialog>
     <dialog id="queueDialog" class="sheet" aria-labelledby="queueTitle">
       <header class="sheetHeader">
         <h2 id="queueTitle">播放列表 <small id="queueCount"></small></h2>

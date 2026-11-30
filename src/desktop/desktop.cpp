@@ -623,6 +623,26 @@ void handleCredential(std::wstring_view request) {
             provider->folder / fs::u8path(provider->credentials->helper), action, input.empty() ? string{} : utf8(input.data()));
     } catch (const std::exception&) { credentialReply(id, Result::failed); }
 }
+// Catalog only on handshake; edits return the accepted state (also on errors).
+void publishEqualizer(int request, const string& error = {}) {
+    if (!view || !ready) return;
+    const auto& settings = station->equalizerSettings();
+    string json = "{\"equalizer\":{\"request\":" + std::to_string(request) +
+        ",\"mode\":" + quotedJson(settings.mode) + ",\"custom\":[" + eq::values(settings.custom, ',') +
+        "],\"error\":" + quotedJson(error);
+    if (!request) {
+        json += ",\"frequencies\":[";
+        for (int hz : eq::frequencies) json += std::to_string(hz) + ",";
+        json.back() = ']';
+        json += ",\"presets\":[";
+        for (const auto& p : eq::presets)
+            json += "{\"id\":" + quotedJson(p.id) + ",\"label\":" + quotedJson(p.label) +
+                    ",\"curve\":[" + eq::values(p.curve, ',') + "]},";
+        json.back() = ']';
+    }
+    view->PostWebMessageAsJson(wide(json + "}}").c_str());
+}
+
 void handle(const string &message) {
     if ((message.size() > 12000 && message.rfind("playset ", 0) != 0 && message.rfind("removeurls ", 0) != 0 && !(message.size()<150000 && message.rfind("mix-export ",0)==0)) || message.find_first_of("\r\n") != string::npos)
         return;
@@ -686,6 +706,18 @@ void handle(const string &message) {
             if (ec) throw std::runtime_error("无法创建" + label + "，请检查目录权限");
             if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
                 throw std::runtime_error("无法打开" + label + "，请检查目录是否可访问");
+            return;
+        }
+        if (cmd == "eq-preview") {
+            // A moving slider is transient; the final eq-set validates, reports and saves.
+            try { station->previewEqualizer(arg); } catch (const std::exception&) {}
+            return;
+        }
+        if (cmd == "eq-set") {
+            const auto [token, args] = split(arg);
+            const int request = number(token, 1, INT_MAX);
+            try { station->setEqualizer(args); publishEqualizer(request); }
+            catch (const std::exception& e) { publishEqualizer(request, e.what()); }
             return;
         }
         if (cmd == "hotkeys-capture") {
@@ -791,6 +823,8 @@ void handle(const string &message) {
             if (!ready) station->queueMissingCovers();
             ready = true;
             if (!arg.empty()) station->setRepeat(arg);
+            station->previewEqualizer(station->equalizerSettings().mode); // Drop a pre-reload slider preview.
+            publishEqualizer(0);
             publishHotkeys();
             view->PostWebMessageAsJson(wide("{\"appVersion\":" + quotedJson(NICOMUSIC_VERSION) + "}").c_str());
             publishUpdates(true);

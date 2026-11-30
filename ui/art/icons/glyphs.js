@@ -26,6 +26,7 @@ const iconGlyphs = {
   shuffle: '<path d="M4 6h2c1.6 0 2.6 1.2 3.7 2.8M4 18h2c4 0 5.5-12 10-12h4m-3-3 3 3-3 3m-3 7c.6 1.1 1.3 2 2.8 2H20m-3-3 3 3-3 3"/>',
   prev: '<path d="M5 5v14" stroke-width="2.5"/><path d="m18 5-10 7 10 7z" fill="currentColor"/>',
   next: '<path d="M19 5v14" stroke-width="2.5"/><path d="m6 5 10 7-10 7z" fill="currentColor"/>',
+  equalizer: '<path d="M5 3v9m0 5v4M12 3v2m0 5v11M19 3v7m0 5v6"/><circle cx="5" cy="14.5" r="2.5"/><circle cx="12" cy="7.5" r="2.5"/><circle cx="19" cy="12.5" r="2.5"/>',
   volume: '<path d="M4 9h4l5-4v14l-5-4H4zM16 9q3 3 0 6m3-9q5 6 0 12"/>',
   silent: '<path d="M4 9h4l5-4v14l-5-4H4zm13 0 5 6m0-6-5 6"/>',
   playQueue: '<path d="M3 6h16M3 12h10M3 18h8"/><path d="m16 12 6 4-6 4z" fill="currentColor"/>',
