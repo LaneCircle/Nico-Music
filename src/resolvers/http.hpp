@@ -20,6 +20,8 @@ struct Request {
     std::string referer;
     std::string cookie;              // value for the Cookie header; empty to omit
     std::string range;               // value for the Range header; empty to omit
+    std::string body;                // non-empty switches the request to POST
+    std::string contentType;         // used with body
     int timeoutMs = 5000;
     bool followRedirect = false;
     std::size_t maxBody = 1024 * 1024;

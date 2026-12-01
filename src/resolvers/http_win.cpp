@@ -100,7 +100,8 @@ Response get(const Request& request) {
     }
 
     DWORD flags = parts.https ? WINHTTP_FLAG_SECURE : 0;
-    Handle handle(WinHttpOpenRequest(connection.value, L"GET", parts.path.c_str(), nullptr,
+    const wchar_t* method = request.body.empty() ? L"GET" : L"POST";
+    Handle handle(WinHttpOpenRequest(connection.value, method, parts.path.c_str(), nullptr,
                                      WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
     if (!handle) {
         out.error = Error::Network;
@@ -117,9 +118,16 @@ Response get(const Request& request) {
     if (!request.referer.empty()) headers += L"Referer: " + widen(request.referer) + L"\r\n";
     if (!request.cookie.empty()) headers += L"Cookie: " + widen(request.cookie) + L"\r\n";
     if (!request.range.empty()) headers += L"Range: bytes=" + widen(request.range) + L"\r\n";
+    std::string body = request.body;
+    if (!body.empty()) {
+        headers += L"Content-Type: " +
+                   widen(request.contentType.empty() ? "application/json" : request.contentType) +
+                   L"\r\n";
+    }
 
     if (!WinHttpSendRequest(handle.value, headers.c_str(), DWORD(headers.size()),
-                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+                            body.empty() ? WINHTTP_NO_REQUEST_DATA : body.data(), DWORD(body.size()),
+                            DWORD(body.size()), 0) ||
         !WinHttpReceiveResponse(handle.value, nullptr)) {
         out.error = classify(GetLastError());
         return out;
