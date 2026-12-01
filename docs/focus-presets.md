@@ -33,10 +33,12 @@ document.currentScript.mountFocus = ({ root, background, renderCover }) => {
 
 - `root`：专注页内容挂载点；`background`：覆盖全窗的背景挂载点（定位、模糊等由预设 CSS 决定）。`renderCover(element)` 使用宿主校验过的当前封面，支持回退图标。
 - `update({title, playing, progress})`：必需。`progress` 为 0–1；不在此回调内重建播放器或控制音源。
-- `requestLevels(true/false)`：按需订阅/取消本进程音频的低、中、高频能量。返回对象可实现 `levels([bass, mid, high])`，各值 0–100；`null` 表示设备不支持。没有订阅时不启动分析。宿主在暂停、页面隐藏或系统减少动态效果时停止订阅。恢复后可在 `update` 中重新订阅。
-- 需要频谱的预设可传 `requestLevels(true, {spectrum:true})`，在 `levels([bass, mid, high], spectrum)` 的第二个参数接收 128 个 0–100 的绝对频带电平，按约 35 Hz 到 18 kHz 从低到高排列。采样仍来自本播放器的进程回环，不使用麦克风；只有请求频谱时才计算 4096 点立体声 FFT。旧宿主只传第一个参数。
+- `requestLevels(true/false)`：按需订阅/取消当前歌曲的低、中、高频能量。返回对象可实现 `levels([bass, mid, high])`，各值 0–100；`null` 表示播放引擎当前无法分析；此时应让动画静止。没有订阅时不启动分析。宿主在暂停、页面隐藏或系统减少动态效果时停止订阅。恢复后可在 `update` 中重新订阅。
+- 需要频谱的预设可传 `requestLevels(true, {spectrum:true})`，在 `levels([bass, mid, high], spectrum)` 的第二个参数接收 128 个 0–100 的绝对频带电平，按约 35 Hz 到 18 kHz 从低到高排列。数据来自 libmpv 解码后的音频：在均衡器之后分频，分别测量左右声道的均方根，再合并能量。仅在请求频谱时测量额外的 128 个频带。分析不读取麦克风、进程输出或系统混音，也不重新打开音源；调节播放音量不会改变测量值。旧宿主只传第一个参数。
 - `reduceMotion`：系统动态效果偏好（MediaQueryList）。`signal`：本次挂载的 AbortSignal，可传给事件监听。`dispose()` 可选，用来停止动画帧、定时器和其他资源。预设可返回 `exitFadeMs`：队列结束、无当前歌曲时，宿主移除 `#focusView.playing` 并短暂保留最后画面再关闭（最多 2 秒）；手动退出会直接开始宿主的退场动画，不等待预设淡出。
 - 样式表仅在当前预设激活时生效。用 `body[data-focus-preset="my-theme"]` 限定标题栏和播放栏等全局选择器。不要接管原播放控件。切换或退出时宿主撤销订阅、卸载样式并清空两个挂载点。
+
+音频回归：配置 `-DNICOMUSIC_FOCUS_TESTS=ON` 并构建后，用 `python tests/focus_audio.py <NicoMusicFocusTest.exe>` 验证无声卡输出的分析、电平与原始 PCM 一致性；`python tests/desktop_playlists.py <NicoMusic.exe> --spectrum` 验证静音播放网络流时的桌面频谱。
 
 内置的可选预设：
 - [黑胶与极光](../plugins/vinyl/focus)：唱盘、唱针与音频驱动的极光丝带。

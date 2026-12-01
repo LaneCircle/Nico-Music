@@ -28,6 +28,7 @@ Player::Player(const std::filesystem::path& dir, const SourceRegistry& sources) 
         bindSymbol(module, destroy, "mpv_terminate_destroy");
         bindSymbol(module, option, "mpv_set_option_string");
         bindSymbol(module, run, "mpv_command");
+        bindSymbol(module, freeNode, "mpv_free_node_contents");
         bindSymbol(module, get, "mpv_get_property");
         bindSymbol(module, getString, "mpv_get_property_string");
         bindSymbol(module, release, "mpv_free");
@@ -69,6 +70,7 @@ void Player::check(int code) const {
 void Player::command(std::initializer_list<const char*> args) {
     const char* name = args.size() ? *args.begin() : "";
     const bool stop = !std::strcmp(name, "stop");
+    if (!std::strcmp(name, "playlist-play-index")) stopFocus();
     if (loadingEntry >= 0 && !cancelledLoad && (stop || !std::strcmp(name, "playlist-play-index"))) {
         cancelledLoad = true;
         const auto id = std::to_string(loadingEntry);
@@ -86,6 +88,8 @@ void Player::command(std::initializer_list<const char*> args) {
 void Player::setEqualizer(const eq::Curve* curve) {
     auto filter = curve ? eq::filter(*curve) : std::string{};
     if (filter == equalizerFilter) return;
+    // If adding EQ for the first time, keep the analyser downstream of it.
+    if (!filter.empty() && equalizerFilter.empty()) stopFocus();
     // Adding the same label replaces it in place, without touching plugin filters.
     if (filter.empty()) command({"af", "remove", "@nicomusic-eq"});
     else command({"af", "add", filter.c_str()});
@@ -234,6 +238,7 @@ std::optional<Player::PlaybackError> Player::poll(std::vector<Metadata>& updates
             if (!title.empty()) updates.push_back({SourceRegistry::original(str("path")), title, std::nullopt});
         }
         if (ev->event_id == MPV_EVENT_END_FILE) {
+            stopFocus(); // The next entry may have a different speaker layout.
             const auto* end = static_cast<const mpv_event_end_file*>(ev->data);
             const auto id = end->playlist_entry_id;
             if (finishedEntry && end->reason == MPV_END_FILE_REASON_EOF) *finishedEntry = id;

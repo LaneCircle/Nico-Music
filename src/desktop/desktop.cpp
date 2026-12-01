@@ -8,7 +8,6 @@
 #include <wrl.h>
 #include <WebView2.h>
 #include <windowsx.h>
-#include "../audio/audio_meter.hpp"
 #include "../plugins/plugin_resources.hpp"
 #include "../plugins/source_page_channel.hpp"
 #include <future>
@@ -232,27 +231,34 @@ std::map<string,string> pageVersions;
 std::future<PluginSnapshot> pluginScan;
 std::optional<PluginSnapshot> pendingPlugins;
 HANDLE pluginWatch = INVALID_HANDLE_VALUE;
-std::unique_ptr<AudioMeter> meter;
+enum class MeterMode { off, levels, spectrum };
+MeterMode meter = MeterMode::off;
 void stopMeter() {
     KillTimer(window, 2);
-    meter.reset();
+    if (meter != MeterMode::off && station && station->audio()) station->engine().stopFocus();
+    meter = MeterMode::off;
 }
 void meterUnavailable() {
     stopMeter();
     view->PostWebMessageAsJson(L"{\"levels\":null}");
 }
 void meterTick() {
-    if (!meter || !view || hiddenToTray || IsIconic(window)) return;
-    std::array<int, 3> levels{};
-    switch (meter->poll(levels)) {
-    case AudioMeter::Result::waiting: return;
-    case AudioMeter::Result::failed: meterUnavailable(); return;
-    case AudioMeter::Result::fresh:
+    if (meter == MeterMode::off || !view || !station->audio()) return;
+    if (hiddenToTray || IsIconic(window)) {
+        station->engine().stopFocus();
+        return;
+    }
+    focus::Frame frame;
+    const auto& levels = frame.levels;
+    switch (station->engine().readFocus(meter == MeterMode::spectrum, frame)) {
+    case Player::FocusResult::waiting: return;
+    case Player::FocusResult::unavailable: meterUnavailable(); return;
+    case Player::FocusResult::fresh:
         auto json = L"{\"levels\":[" + std::to_wstring(levels[0]) + L"," +
             std::to_wstring(levels[1]) + L"," + std::to_wstring(levels[2]) + L"]";
-        if (meter->spectrum) {
+        if (meter == MeterMode::spectrum) {
             json += L",\"spectrum\":[";
-            for (int band : meter->spectrum->read()) { json += std::to_wstring(band); json += L','; }
+            for (int band : frame.spectrum) { json += std::to_wstring(band); json += L','; }
             json.back() = L']';
         }
         json += L'}';
@@ -781,8 +787,8 @@ void handle(const string &message) {
             const auto [action, id] = split(arg);
             if ((action == "on" || action == "spectrum") && !hiddenToTray && station->active() >= 0 &&
                 std::any_of(focusPresets.begin(), focusPresets.end(), [&](const auto& p) { return p.id == id; })) {
-                meter = std::make_unique<AudioMeter>();
-                if (!meter->start(action == "spectrum") || !SetTimer(window, 2, 32, nullptr)) meterUnavailable();
+                meter = action == "spectrum" ? MeterMode::spectrum : MeterMode::levels;
+                if (!SetTimer(window, 2, 32, nullptr)) meterUnavailable();
             }
             return;
         }

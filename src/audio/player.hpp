@@ -1,5 +1,6 @@
 #pragma once
 #include "equalizer.hpp"
+#include "focus_spectrum.hpp"
 #include <windows.h>
 #include <mpv/client.h>
 #include <filesystem>
@@ -22,7 +23,12 @@ class Player {
     decltype(&mpv_terminate_destroy) destroy{};
     decltype(&mpv_set_option_string) option{};
     decltype(&mpv_command) run{};
+    decltype(&mpv_free_node_contents) freeNode{};
     std::string equalizerFilter;
+    int focusGroups = 0, focusRate = 0;
+    bool focusDetailed = false;
+    std::string focusLayout;
+    std::chrono::steady_clock::time_point focusDeadline{};
     std::string resumePath;
     double resumeTime = -1;
     uint64_t nextRequest = 1;
@@ -60,6 +66,9 @@ public:
     Player& operator=(const Player&) = delete;
     void command(std::initializer_list<const char*> args);
     void setEqualizer(const eq::Curve* curve);
+    enum class FocusResult { waiting, fresh, unavailable };
+    FocusResult readFocus(bool detailed, focus::Frame& frame);
+    void stopFocus();
     int64_t appendPlaylistEntry(const std::string& target, const std::string& url);
     void removePlaylistEntry(int position);
     // Keeps the active entry without restarting it, and returns its ID and original URL.

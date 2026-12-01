@@ -129,11 +129,11 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                   return move.call(this,x,y);
                 };window.peaks=new Set();chrome.webview.addEventListener('message',({data})=>{
                 if(data.spectrum?.length===128) peaks.add(data.spectrum.indexOf(Math.max(...data.spectrum)));
-            });send('play 0')""")
-            until(lambda: js('state.index===0 && state.playing'))
+            });send('play 0');send('volume 0')""")
+            until(lambda: js('state.index===0 && state.playing && state.volume===0'))
             js("$('cover').click()")
             until(lambda: js("document.body.dataset.focusPreset==='wavehalo' && !!document.querySelector('canvas.halo-ring[data-ink]')"))
-            # Actual loopback through native FFT, host bridge and mounted preset.
+            # Unseekable HTTP and muted output: only decoded track data has these peaks.
             seen = set()
             def both_needles():
                 seen.add(js('inkLengths.indexOf(Math.max(...inkLengths))'))
