@@ -84,11 +84,10 @@ std::string fromJava(JNIEnv* env, jstring value) {
 
 } // namespace
 
-// Called once from JNI_OnLoad in the app's native library.
-extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
-    gVm = vm;
-    return JNI_VERSION_1_6;
-}
+// The app's single JNI_OnLoad hands the VM over here.
+namespace res {
+void setJavaVm(JavaVM* vm) { gVm = vm; }
+} // namespace res
 
 namespace http {
 
