@@ -40,7 +40,7 @@ NicoMusic 仅用于学习、研究和个人使用。项目与第三方音源服�
 
 **旧版限制：** 发起升级的是旧 EXE 内置的更新器。从已发布的 v1.0.2 或 v1.0.3 首次升级时，缺失的插件仍需从新版 Windows ZIP 的 `NicoMusic/plugins/` 手动复制一次。修正版不会猜测此前缺失的插件是否被主动删除。
 
-请从干净的构建目录打包，仅收录随包清单中的插件，不要直接分发个人使用的运行目录。发布新版本时，新增的随包插件须在清单中记录首次发布版本（后续不要改动）。请同时更新 `CMakeLists.txt` 中 `project(NicoMusic VERSION X.Y.Z ...)` 的版本号，并使用对应的 `vX.Y.Z` Release 标签；附加以 `windows-x64.zip` 或 `win-x64.zip` 结尾的安装包（例如 `NicoMusic-v1.1.0-windows-x64.zip`），播放器会自动选择该包，而不是源码或 ARM64 包。下载后的程序版本取自构建时的版本号，不会把 GitHub 上的版本号当成当前版本。
+请从干净的构建目录打包，仅收录随包清单中的插件，不要直接分发个人使用的运行目录。发布新版本时，新增的随包插件须在清单中记录首次发布版本（后续不要改动）。请同时更新 `CMakeLists.txt` 中 `project(NicoMusic VERSION X.Y.Z ...)` 的版本号，并使用对应的 `vX.Y.Z` Release 标签；附加以 `windows-x64.zip` 或 `win-x64.zip` 结尾的安装包（例如 `NicoMusic-v1.0.5-windows-x64.zip`），播放器会自动选择该包，而不是源码或 ARM64 包。下载后的程序版本取自构建时的版本号，不会把 GitHub 上的版本号当成当前版本。
 
 ## 基础插件
 
