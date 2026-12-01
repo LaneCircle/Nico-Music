@@ -43,8 +43,26 @@
     --es android.intent.extra.TEXT "https://www.bilibili.com/video/BV1GJ411x7h7" \
     -n com.nicomusic/.MainActivity
   ```
+- **调试入口**：debug 版接受 `cmd:<协议消息>` 的分享文本，直接喂给原生会话，
+  这样没有点击权限也能驱动任意命令：
+  ```bash
+  adb shell am start -a android.intent.action.SEND -t text/plain \
+    --es android.intent.extra.TEXT "cmd:source-credential 1 netease status" \
+    -n com.nicomusic/.MainActivity
+  ```
+- **`exported=false` 的 Activity 不能被 adb 直接启动**（会抛 SecurityException），
+  测试要走 App 自己的入口。
 - **看 WebView 和控制台**：`adb logcat -d -s NicoMusic:* NicoMusicSession:* AndroidRuntime:E`
 - **看 mpv**：`adb logcat -d -s NicoMusicMpv:*`（事件线程会把 log 转进来）
+
+## 构建环境坑
+
+- **JDK 必须是带 jlink 的完整 JDK**：系统那个 `java-21-openjdk-amd64` 没有
+  `bin/jlink`，一旦编译 Java 源码（不是纯 Kotlin）就报
+  `JdkImageTransform ... jlink executable does not exist`。
+  用 `JAVA_HOME=$HOME/Tools/jdk-21.0.10`。
+- **AGP 8 默认关闭 BuildConfig**：代码里用 `BuildConfig.DEBUG` 要在
+  `app/build.gradle.kts` 加 `buildFeatures { buildConfig = true }`。
 
 ## 已踩的技术坑
 

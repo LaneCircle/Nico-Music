@@ -152,6 +152,31 @@ class Session(context: Context, deliver: (String) -> Unit) {
      * Mirrors the desktop flow: `source-credential <request> <source> <op> [value]`.
      * The reply uses the same shape the shared UI already understands.
      */
+    /** Pending credential request while the login page is open. */
+    private var pendingCredential: Triple<String, String, String>? = null
+
+    /** Called by LoginActivity when the user finishes (cookie null = cancelled). */
+    fun loginFinished(source: String, cookie: String?) {
+        val pending = pendingCredential ?: return
+        pendingCredential = null
+        val (request, pendingSource, _) = pending
+        if (pendingSource != source) return
+        if (cookie.isNullOrBlank()) {
+            replyCredential(request, storedStatus(source))
+            return
+        }
+        val code = NativeResolver.credentialAction(source, "save", cookie)
+        replyCredential(request, if (code == 20) "saved" else "invalid")
+        publish(withLibrary = false)
+    }
+
+    private fun storedStatus(source: String): String =
+        if (NativeResolver.credentialAction(source, "status", "") == 20) "saved" else "empty"
+
+    private fun replyCredential(request: String, status: String) {
+        deliver?.invoke("{\"sourceCredential\":{\"id\":\"$request\",\"status\":\"$status\"}}")
+    }
+
     private fun handleCredential(arg: String) {
         val parts = arg.split(" ", limit = 4)
         if (parts.size < 3) return
@@ -159,6 +184,17 @@ class Session(context: Context, deliver: (String) -> Unit) {
         val source = parts[1]
         val action = parts[2]
         val value = parts.getOrElse(3) { "" }
+        // Tapping 配置登录 opens the in-app login page instead of the paste box.
+        if (action == "status" && (source == "netease" || source == "qqmusic") &&
+            NativeResolver.credentialAction(source, "status", "") != 20
+        ) {
+            pendingCredential = Triple(request, source, action)
+            val intent = android.content.Intent(appContext, LoginActivity::class.java)
+                .putExtra(LoginActivity.EXTRA_SOURCE, source)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { appContext.startActivity(intent) }
+            return
+        }
         val status = when {
             source != "netease" && source != "qqmusic" -> "unavailable"
             action == "status" || action == "clear" || (action == "save" && value.isNotEmpty()) -> {

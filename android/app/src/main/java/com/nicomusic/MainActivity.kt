@@ -77,6 +77,12 @@ class MainActivity : Activity() {
     private fun handleShare(intent: Intent) {
         if (intent.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        // Debug builds accept "cmd:<protocol message>" so the shell can drive the
+        // app when adb cannot inject taps (MIUI blocks that).
+        if (BuildConfig.DEBUG && text.startsWith("cmd:")) {
+            session?.handle(text.removePrefix("cmd:"))
+            return
+        }
         val url = Regex("https?://\\S+").find(text)?.value ?: return
         session?.handle("start $url")
     }
