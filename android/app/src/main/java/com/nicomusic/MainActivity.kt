@@ -3,6 +3,7 @@ package com.nicomusic
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Bundle
+import android.view.WindowManager
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -28,6 +29,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         web = WebView(this)
         setContentView(web)
+        // A player screen should not sleep while the user is reading it.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -105,6 +108,7 @@ class MainActivity : Activity() {
          */
         private val SHIM = """
             (function () {
+              document.documentElement.classList.add('platform-android');
               const listeners = [];
               window.chrome = window.chrome || {};
               window.chrome.webview = {

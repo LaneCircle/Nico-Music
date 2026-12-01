@@ -135,6 +135,9 @@ svg.iconSvg {
   @keyframes preset-in { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
 }
 /* Window chrome stays outside the scrolling sidebar, content, and player. */
+/* Android shell: the desktop window chrome has no meaning on a phone. */
+html.platform-android .windowBar { display: none; }
+
 .windowBar {
   position: relative;
   display: flex;
