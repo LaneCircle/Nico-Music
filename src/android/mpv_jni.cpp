@@ -16,9 +16,12 @@
 
 #include <jni.h>
 
+#include <android/log.h>
 #include <mpv/client.h>
 
+#include <atomic>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -32,6 +35,32 @@ std::string asString(JNIEnv* env, jstring value) {
 
 mpv_handle* handleOf(jlong handle) { return reinterpret_cast<mpv_handle*>(handle); }
 
+const char* const kLogTag = "NicoMusicMpv";
+
+// libmpv only reports load failures through events, so a small watcher thread
+// mirrors the interesting ones into logcat.
+std::thread* startWatcher(mpv_handle* mpv) {
+    return new std::thread([mpv]() {
+        for (;;) {
+            mpv_event* event = mpv_wait_event(mpv, -1);
+            if (!event || event->event_id == MPV_EVENT_NONE) break;
+            if (event->event_id == MPV_EVENT_SHUTDOWN) break;
+            if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+                auto* message = static_cast<mpv_event_log_message*>(event->data);
+                __android_log_print(ANDROID_LOG_DEBUG, kLogTag, "[%s] %s: %s",
+                                    message->prefix ? message->prefix : "-",
+                                    message->level ? message->level : "-", message->text);
+            } else if (event->event_id == MPV_EVENT_END_FILE) {
+                auto* end = static_cast<mpv_event_end_file*>(event->data);
+                __android_log_print(ANDROID_LOG_DEBUG, kLogTag,
+                                    "end-file reason=%d error=%d", int(end->reason), end->error);
+            } else if (event->event_id == MPV_EVENT_FILE_LOADED) {
+                __android_log_print(ANDROID_LOG_DEBUG, kLogTag, "file-loaded");
+            }
+        }
+    });
+}
+
 } // namespace
 
 extern "C" {
@@ -42,7 +71,7 @@ Java_com_nicomusic_NativePlayer_create(JNIEnv*, jclass) {
     if (!mpv) return 0;
     // Audio only; the UI renders text and artwork itself.
     mpv_set_option_string(mpv, "vo", "null");
-    mpv_set_option_string(mpv, "ao", "audiotrack");
+    mpv_set_option_string(mpv, "ao", "opensles");
     mpv_set_option_string(mpv, "audio-display", "no");
     mpv_set_option_string(mpv, "idle", "yes");
     mpv_set_option_string(mpv, "keep-open", "yes");
@@ -52,6 +81,8 @@ Java_com_nicomusic_NativePlayer_create(JNIEnv*, jclass) {
         mpv_terminate_destroy(mpv);
         return 0;
     }
+    mpv_request_log_messages(mpv, "info");
+    startWatcher(mpv);
     return reinterpret_cast<jlong>(mpv);
 }
 

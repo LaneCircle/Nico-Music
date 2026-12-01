@@ -2,6 +2,7 @@ package com.nicomusic
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import android.util.Log
@@ -23,6 +24,7 @@ import org.json.JSONObject
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
+    private var session: Session? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,12 +56,28 @@ class MainActivity : Activity() {
             }
         }
 
+        session = Session(this) { json -> deliver(json) }
         web.addJavascriptInterface(Bridge(), "NativeBridge")
         WebViewCompat.addDocumentStartJavaScript(web, SHIM, setOf("*"))
         web.loadUrl("https://appassets.androidplatform.net/assets/ui/index.html")
+        handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) handleShare(intent)
+    }
+
+    /** Accepts ACTION_SEND links so other apps can push a song here. */
+    private fun handleShare(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        val url = Regex("https?://\\S+").find(text)?.value ?: return
+        session?.handle("start $url")
     }
 
     override fun onDestroy() {
+        session?.close()
         web.destroy()
         super.onDestroy()
     }
@@ -68,15 +86,8 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface
         fun post(message: String) {
-            runOnUiThread {
-                // The 52-command protocol is wired up in the next step; for now
-                // log arrivals so the shell can be exercised without crashing.
-                Log.d(TAG, "native <- ${message.take(160)}")
-                when {
-                    message.startsWith("source-") -> deliver(sourceError(message))
-                    message == "ready" || message.isEmpty() -> Unit
-                }
-            }
+            Log.d(TAG, "native <- ${message.take(160)}")
+            session?.handle(message)
         }
 
         @JavascriptInterface
@@ -95,8 +106,11 @@ class MainActivity : Activity() {
     }
 
     private fun deliver(json: String) {
+        // Commands run on a worker thread; WebView calls must hop to the UI thread.
         val quoted = JSONObject.quote(json)
-        web.evaluateJavascript("window.__nicomusicDeliver && window.__nicomusicDeliver($quoted)", null)
+        web.post {
+            web.evaluateJavascript("window.__nicomusicDeliver && window.__nicomusicDeliver($quoted)", null)
+        }
     }
 
     companion object {
