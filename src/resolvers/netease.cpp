@@ -10,6 +10,7 @@
 #include "common.hpp"
 #include "http.hpp"
 #include "json.hpp"
+#include "resolver.hpp"
 
 #include <cstdio>
 #include <string>
@@ -379,33 +380,44 @@ int credential(const string& op) {
 
 } // namespace
 
-int main(int argc, char** argv) {
-#ifdef _WIN32
-    _setmode(_fileno(stdout), _O_BINARY);
-    _setmode(_fileno(stdin), _O_BINARY);
-    SetConsoleOutputCP(CP_UTF8);
-#endif
+int res::neteaseRun(const std::vector<std::string>& args, std::string& reply) {
     try {
-        if (argc == 2 && string(argv[1]).rfind("credential-", 0) == 0)
-            return credential(argv[1]);
+        if (args.size() == 1 && args[0].rfind("credential-", 0) == 0)
+            return credential(args[0]);
 
-        std::vector<string> args;
-        for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
-
-        string reply;
         try {
             reply = run(args);
         } catch (const Failure& failure) {
             reply = "{\"error\":" + json::quote(failure.code) +
                     ",\"message\":" + json::quote(failure.message) + "}";
         } catch (const std::exception&) {
-            reply = "{\"error\":\"resolve_failed\",\"message\":\"处理网易云响应或保存本地状态失败，请重试\"}";
+            reply = "{\"error\":\"resolve_failed\",\"message\":" +
+                    json::quote("处理网易云响应或保存本地状态失败，请重试") + "}";
         }
         reply += "\n";
-        std::fwrite(reply.data(), 1, reply.size(), stdout);
-        std::fflush(stdout);
         return 0;
     } catch (...) {
         return 23;
     }
 }
+
+// The Android build links these sources into a library and calls the
+// entry points above; the standalone helper keeps its main().
+#ifndef NICOMUSIC_RESOLVER_AS_LIBRARY
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stdin), _O_BINARY);
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+    std::string reply;
+    int code = res::neteaseRun(args, reply);
+    if (!reply.empty()) {
+        std::fwrite(reply.data(), 1, reply.size(), stdout);
+        std::fflush(stdout);
+    }
+    return code;
+}
+#endif // NICOMUSIC_RESOLVER_AS_LIBRARY

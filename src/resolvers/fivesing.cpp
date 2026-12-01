@@ -11,9 +11,9 @@
 #include "http.hpp"
 #include "json.hpp"
 #include "md5.hpp"
+#include "resolver.hpp"
 
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 #ifdef _WIN32
@@ -120,7 +120,7 @@ string resolve(const string& op, const string& target) {
     request.timeoutMs = 5000;
     request.maxBody = ResponseLimit;
     http::Response response = http::get(request);
-    if (std::getenv("NICOMUSIC_DEBUG")) {
+    if (!environment("NICOMUSIC_DEBUG").empty()) {
         std::fprintf(stderr, "url=%s\nstatus=%d error=%d\nbody=%s\n", request.url.c_str(),
                      response.status, int(response.error), response.body.c_str());
     }
@@ -177,27 +177,37 @@ string resolve(const string& op, const string& target) {
 
 } // namespace
 
-int main(int argc, char** argv) {
-#ifdef _WIN32
-    _setmode(_fileno(stdout), _O_BINARY);
-    SetConsoleOutputCP(CP_UTF8);
-#endif
+int res::fivesingRun(const std::vector<std::string>& args, std::string& reply) {
     // Exactly two arguments, as the .NET helper required.
-    if (argc != 3) return 2;
-    string op = argv[1];
-    if (op != "meta" && op != "play") return 2;
-    string target = argv[2];
-
-    string reply;
+    if (args.size() != 2) return 2;
+    if (args[0] != "meta" && args[0] != "play") return 2;
     try {
-        reply = resolve(op, target);
+        reply = resolve(args[0], args[1]);
     } catch (const Failure& failure) {
         reply = errorJson(failure.code.c_str(), failure.message.c_str());
     } catch (const std::exception&) {
         reply = errorJson("resolve_failed", "5sing 返回了无法识别的播放信息。");
     }
     reply += "\n";
-    std::fwrite(reply.data(), 1, reply.size(), stdout);
-    std::fflush(stdout);
     return 0;
 }
+
+// The Android build links these sources into a library and calls the
+// entry points above; the standalone helper keeps its main().
+#ifndef NICOMUSIC_RESOLVER_AS_LIBRARY
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+    std::string reply;
+    int code = res::fivesingRun(args, reply);
+    if (!reply.empty()) {
+        std::fwrite(reply.data(), 1, reply.size(), stdout);
+        std::fflush(stdout);
+    }
+    return code;
+}
+#endif // NICOMUSIC_RESOLVER_AS_LIBRARY

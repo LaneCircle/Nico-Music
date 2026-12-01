@@ -11,15 +11,17 @@
 #include "common.hpp"
 #include "http.hpp"
 #include "json.hpp"
+#include "resolver.hpp"
 
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #endif
 
 using namespace res;
@@ -42,7 +44,7 @@ json::Value getApi(const string& path, std::size_t maxChars) {
     request.timeoutMs = 8000;
     request.maxBody = maxChars;
     http::Response response = http::get(request);
-    if (std::getenv("NICOMUSIC_DEBUG")) {
+    if (!environment("NICOMUSIC_DEBUG").empty()) {
         std::fprintf(stderr, "url=%s\nstatus=%d error=%d\nbody=%.600s\n", request.url.c_str(),
                      response.status, int(response.error), response.body.c_str());
     }
@@ -231,24 +233,41 @@ string run(const std::vector<string>& args) {
 
 } // namespace
 
+int res::bilibiliRun(const std::vector<std::string>& args, std::string& reply) {
+    try {
+        try {
+            reply = run(args);
+        } catch (const Failure& failure) {
+            reply = "{\"error\":" + json::quote(failure.code) +
+                    ",\"message\":" + json::quote(failure.message) + "}";
+        } catch (const std::exception&) {
+            reply = "{\"error\":\"resolve_failed\",\"message\":" +
+                    json::quote("处理 B 站响应失败，请重试") + "}";
+        }
+        reply += "\n";
+        return 0;
+    } catch (...) {
+        return 23;
+    }
+}
+
+// The Android build links these sources into a library and calls the
+// entry points above; the standalone helper keeps its main().
+#ifndef NICOMUSIC_RESOLVER_AS_LIBRARY
 int main(int argc, char** argv) {
 #ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stdin), _O_BINARY);
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    std::vector<string> args;
+    std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
-
-    string reply;
-    try {
-        reply = run(args);
-    } catch (const Failure& failure) {
-        reply = "{\"error\":" + json::quote(failure.code) +
-                ",\"message\":" + json::quote(failure.message) + "}";
-    } catch (const std::exception&) {
-        reply = "{\"error\":\"resolve_failed\",\"message\":\"处理 B 站响应失败，请重试\"}";
+    std::string reply;
+    int code = res::bilibiliRun(args, reply);
+    if (!reply.empty()) {
+        std::fwrite(reply.data(), 1, reply.size(), stdout);
+        std::fflush(stdout);
     }
-    reply += "\n";
-    std::fwrite(reply.data(), 1, reply.size(), stdout);
-    std::fflush(stdout);
-    return 0;
+    return code;
 }
+#endif // NICOMUSIC_RESOLVER_AS_LIBRARY
