@@ -16,7 +16,7 @@ import urllib.request
 import wave
 
 import websocket
-from tray import desktop_running, check_tray_restore
+from tray import desktop_running, check_taskbar_restore
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
@@ -208,14 +208,14 @@ try:
             until(lambda: js('state.index===1 && state.playing'))
             media_command(12)  # APPCOMMAND_MEDIA_PREVIOUSTRACK
             until(lambda: js('state.index===2 && state.playing'))
-            user32.PostMessageW(hwnd, 0x112, 0xF020, 0)  # SC_MINIMIZE to tray
-            until(lambda: not user32.IsWindowVisible(wintypes.HWND(hwnd)))
-            # A hidden window is inactive: volume keys must be back with the OS.
-            assert user32.RegisterHotKey(None, 60, 0, VOLUME_KEYS[7]), 'VolumeUp was not released when hidden to tray'
+            user32.PostMessageW(hwnd, 0x112, 0xF020, 0)  # SC_MINIMIZE to the taskbar
+            until(lambda: user32.IsIconic(wintypes.HWND(hwnd)))
+            # A minimized window is inactive: volume keys must be back with the OS.
+            assert user32.RegisterHotKey(None, 60, 0, VOLUME_KEYS[7]), 'VolumeUp was not released when minimized'
             user32.UnregisterHotKey(None, 60)
             hotkey(6)
             until(lambda: js('state.paused'))
-            assert not user32.IsWindowVisible(wintypes.HWND(hwnd))
+            assert user32.IsIconic(wintypes.HWND(hwnd))
             media_command(14)
             until(lambda: js('!state.paused && state.playing'))
             hotkey(7)
@@ -226,15 +226,14 @@ try:
             until(lambda: js('state.index===1 && state.playing'))
             hotkey(4)
             until(lambda: js('state.index===2 && state.playing'))
-            assert not user32.IsWindowVisible(wintypes.HWND(hwnd))
-            check_tray_restore(wintypes.HWND(hwnd), until)
+            check_taskbar_restore(wintypes.HWND(hwnd), until)
             assert js("$('toggle').title.includes('全局')")
             # Volume keys come back once the window is foregrounded again.
             user32.SetForegroundWindow(hwnd)
             until(lambda: user32.GetForegroundWindow() == hwnd)
             for key in VOLUME_KEYS.values():
                 until(lambda key=key: volume_keys_taken(key))
-            print('OK: native registration, scoped queue, combination shortcuts, fixed media keys, volume repeat/bounds, WM_APPCOMMAND and tray' +
+            print('OK: native registration, scoped queue, combination shortcuts, fixed media keys, volume repeat/bounds, WM_APPCOMMAND and taskbar minimize' +
                   (', conflict warning and local fallback' if conflict else ''))
             if not conflict:
                 user32.SetForegroundWindow(hwnd)

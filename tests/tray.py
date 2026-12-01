@@ -23,12 +23,19 @@ def tray_registered(hwnd):
     return ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(icon), ctypes.byref(rect)) == 0
 
 
-def check_tray_restore(hwnd, until, activate=None):
+def check_taskbar_restore(hwnd, until, activate=None):
     user32 = ctypes.windll.user32
-    until(lambda: not user32.IsWindowVisible(hwnd) and tray_registered(hwnd))
-    # NOTIFYICON_VERSION_4 packs the activation event and uID into lParam.
+    until(lambda: user32.IsIconic(hwnd) and user32.IsWindowVisible(hwnd))
     if activate:
         activate()
     else:
-        user32.PostMessageW(hwnd, 0x8001, 0, (1 << 16) | 0x400)  # trayCallback / NIN_SELECT
+        user32.PostMessageW(hwnd, 0x112, 0xF120, 0)  # WM_SYSCOMMAND / SC_RESTORE
+    until(lambda: user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd))
+
+
+def check_tray_restore(hwnd, until):
+    user32 = ctypes.windll.user32
+    until(lambda: not user32.IsWindowVisible(hwnd) and tray_registered(hwnd))
+    # NOTIFYICON_VERSION_4 packs the activation event and uID into lParam.
+    user32.PostMessageW(hwnd, 0x8001, 0, (1 << 16) | 0x400)  # trayCallback / NIN_SELECT
     until(lambda: user32.IsWindowVisible(hwnd) and tray_registered(hwnd))

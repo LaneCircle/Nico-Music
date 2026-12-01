@@ -31,7 +31,7 @@
     <header class="windowBar" id="windowBar" aria-label="窗口标题栏">
       <div class="windowBrand"><span class="logo"><i data-icon="record"></i></span><b>NicoMusic</b></div>
       <div class="windowControls" role="group" aria-label="窗口控制">
-        <button type="button" data-window="minimize" title="最小化到托盘" aria-label="最小化到托盘"><svg viewBox="0 0 20 20" aria-hidden="true" data-icon="windowMinimize"></svg></button>
+        <button type="button" data-window="minimize" title="最小化" aria-label="最小化"><svg viewBox="0 0 20 20" aria-hidden="true" data-icon="windowMinimize"></svg></button>
         <button type="button" data-window="maximize" id="windowMax" title="最大化" aria-label="最大化"><svg viewBox="0 0 20 20" aria-hidden="true" data-icon="windowMaximize"></svg></button>
         <button type="button" data-window="close" title="关闭" aria-label="关闭"><svg viewBox="0 0 20 20" aria-hidden="true" data-icon="windowClose"></svg></button>
       </div>
@@ -243,7 +243,7 @@
         <p id="exitHint">收起到系统托盘后会继续播放，点击托盘图标可恢复窗口；关闭播放器会停止播放并退出。</p>
         <label class="rememberExit"><input type="checkbox" id="rememberExit">记住本次选择，不再提示</label>
         <div class="actions">
-          <button type="submit" class="primary" value="minimize" autofocus>最小化到托盘</button>
+          <button type="submit" class="primary" value="tray" autofocus>收起到托盘</button>
           <button type="submit" class="subtle" value="close">关闭播放器</button>
         </div>
       </form>

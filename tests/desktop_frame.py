@@ -17,7 +17,7 @@ import time
 import urllib.request
 
 import websocket
-from tray import check_tray_restore, desktop_running, tray_registered
+from tray import check_taskbar_restore, check_tray_restore, desktop_running, tray_registered
 
 
 user32 = ctypes.windll.user32
@@ -201,7 +201,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         bounds, _, _ = geometry()
         assert hit((bounds.left + bounds.right) // 2, bounds.top + 1) != 12
         js("document.body.dataset.instanceTest = 'same-page'; document.querySelector('[data-window=minimize]').click()")
-        check_tray_restore(hwnd, until, activate=relaunch)
+        check_taskbar_restore(hwnd, until, activate=relaunch)
         assert user32.IsZoomed(hwnd) and js("document.body.dataset.instanceTest === 'same-page'")
         js("document.querySelector('[data-window=maximize]').click()")
         until(lambda: not user32.IsZoomed(hwnd))
@@ -209,7 +209,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         check_restored()
         check_backdrops()
         js("document.querySelector('[data-window=minimize]').click()")
-        check_tray_restore(hwnd, until)
+        check_taskbar_restore(hwnd, until)
         check_restored()
         close_button = "document.querySelector('[data-window=close]').click()"
         js(close_button)
@@ -217,7 +217,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         js("$('rememberExit').click(); $('exitDialog').querySelector('.close').click()")
         js(close_button)
         assert js("$('exitDialog').open && !$('rememberExit').checked")
-        js("$('rememberExit').click(); $('exitForm').querySelector('[value=minimize]').click()")
+        js("$('rememberExit').click(); $('exitForm').querySelector('[value=tray]').click()")
         check_tray_restore(hwnd, until)
         js("location.reload()")
         until(lambda: js("document.readyState==='complete' && !!document.getElementById('resetExit') && !document.getElementById('resetExit').disabled"))
@@ -230,7 +230,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         assert proc.wait(timeout=8) == 0
         assert not desktop_running()
         until(lambda: not tray_registered(hwnd))
-        print('OK: single desktop instance and second-launch tray activation; no top strip; all modal backdrops; resize edges/corners; signed coordinates; maximize/restore/minimize/close')
+        print('OK: single desktop instance and second-launch activation, taskbar minimize and close-to-tray; no top strip; all modal backdrops; resize edges/corners; signed coordinates; maximize/restore/minimize/close')
     finally:
         release.set()
         if gate: gate.shutdown(); gate.server_close()

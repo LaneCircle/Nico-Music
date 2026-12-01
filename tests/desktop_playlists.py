@@ -18,7 +18,7 @@ import urllib.request
 import wave
 
 import websocket
-from tray import check_tray_restore, desktop_running
+from tray import check_taskbar_restore, check_tray_restore, desktop_running
 
 
 def until(check, timeout=12):
@@ -387,10 +387,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             js("$('windowMax').click()")
             until(lambda: not user32.IsZoomed(hwnd) and js("$('windowMax').title==='最大化'"))
             js("document.querySelector('[data-window=minimize]').click()")
-            check_tray_restore(hwnd, until)
+            check_taskbar_restore(hwnd, until)
             js("document.querySelector('[data-window=close]').click()")
             assert js("$('exitDialog').open")
-            js("$('exitForm').querySelector('[value=minimize]').click()")
+            js("$('exitForm').querySelector('[value=tray]').click()")
             check_tray_restore(hwnd, until)
             js("document.querySelector('[data-window=close]').click()")
             assert js("$('exitDialog').open && !$('rememberExit').checked")

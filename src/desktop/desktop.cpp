@@ -100,6 +100,7 @@ void handOffForeground() {
     }
 }
 constexpr UINT trayCallback = WM_APP + 1;
+constexpr UINT hideToTrayMessage = WM_APP + 5;
 constexpr UINT trayId = 1;
 UINT taskbarCreated{};
 constexpr UINT_PTR trayRetryTimer = 4;
@@ -278,6 +279,7 @@ void publishWindowState() {
 void windowAction(const string& action) {
     // Dispatch outside the WebView callback; a move loop or Close() can re-enter COM.
     if (action == "minimize") PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+    else if (action == "tray") PostMessageW(window, hideToTrayMessage, 0, 0);
     else if (action == "maximize") PostMessageW(window, WM_SYSCOMMAND, IsZoomed(window) ? SC_RESTORE : SC_MAXIMIZE, 0);
     else if (action == "close") PostMessageW(window, WM_CLOSE, 0, 0);
     else if (action == "drag" && !nativeDragRegion && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
@@ -1157,7 +1159,7 @@ HRESULT setup(ICoreWebView2Controller *c) {
                     return S_OK;
                 }
                 splash.finish(window);
-                if (!hiddenToTray) controller->put_IsVisible(TRUE);
+                if (!hiddenToTray && !IsIconic(window)) controller->put_IsVisible(TRUE);
                 return S_OK;
             }).Get(), &token);
     if (FAILED(hr)) return hr;
@@ -1243,16 +1245,19 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_PAINT:
         if (splash.visible()) { splash.paint(h); return 0; }
         break;
-    case WM_SYSCOMMAND:
-        if ((w & 0xfff0) == SC_MINIMIZE) {
-            if (hiddenToTray) return 0;
-            if (!ensureTrayIcon(h)) break; // normal taskbar minimize if the shell is unavailable
-            hiddenToTray = true;
-            if (controller) controller->put_IsVisible(FALSE);
-            ShowWindow(h, SW_HIDE);
-            return 0;
+    case hideToTrayMessage:
+        // Only the explicit close-to-tray choice hides the window. Leave
+        // SC_MINIMIZE to DefWindowProc so the taskbar can restore it normally.
+        if (!hiddenToTray) {
+            if (ensureTrayIcon(h)) {
+                hiddenToTray = true;
+                if (controller) controller->put_IsVisible(FALSE);
+                ShowWindow(h, SW_HIDE);
+            } else {
+                ShowWindow(h, SW_MINIMIZE);
+            }
         }
-        break;
+        return 0;
     case exportMixMessage: chooseMixDirectory(); return 0;
     case openMixMessage:
         if (ready && !initialMix.empty()) { auto path = std::move(initialMix); initialMix.clear(); openMix(path); }
@@ -1284,6 +1289,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     }
     case WM_SIZE:
+        if (controller && !hiddenToTray && !splash.visible()) controller->put_IsVisible(w != SIZE_MINIMIZED);
         if (w != SIZE_MINIMIZED) {
             if (splash.visible()) InvalidateRect(h, nullptr, FALSE);
             resize();

@@ -8,9 +8,12 @@
   const remember = document.getElementById('rememberExit');
   const reset = document.getElementById('resetExit');
   const prefKey = 'titleBarCloseAction';
-  const validAction = action => action === 'minimize' || action === 'close';
+  const validAction = action => action === 'tray' || action === 'close';
   function preference() {
-    try { return localStorage.getItem(prefKey); } catch { return null; }
+    try {
+      const saved = localStorage.getItem(prefKey);
+      return saved === 'minimize' ? 'tray' : saved; // Legacy close-to-tray choice.
+    } catch { return null; }
   }
   function refreshReset() { reset.disabled = !validAction(preference()); }
   refreshReset();
