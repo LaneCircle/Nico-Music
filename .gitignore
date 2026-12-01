@@ -40,3 +40,11 @@ library.tsv.*.tmp
 *.log
 .env
 .env.local
+
+# Android build outputs and generated copies
+/android/.gradle/
+/android/local.properties
+/android/build/
+/android/app/build/
+/android/app/src/main/assets/ui/
+/android/app/src/main/jniLibs/

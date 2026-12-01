@@ -49,6 +49,7 @@ SOURCES=(
   "$ROOT/src/resolvers/common_android.cpp"
   "$ROOT/src/resolvers/http_android.cpp"
   "$ROOT/src/android/native_entry.cpp"
+  "$ROOT/src/android/resolver_jni.cpp"
   "$ROOT/src/android/mpv_jni.cpp"
 )
 
