@@ -197,10 +197,12 @@ void removeTrayIcon(HWND h) {
     auto icon = trayData(h);
     Shell_NotifyIconW(NIM_DELETE, &icon);
 }
+void resumeMeter();
 void restoreWindow(HWND h) {
     hiddenToTray = false;
     ShowWindow(h, IsIconic(h) ? SW_RESTORE : SW_SHOW); // retain maximized placement
     if (controller && !splash.visible()) controller->put_IsVisible(TRUE);
+    resumeMeter(); // SW_SHOW after a tray hide need not send WM_SIZE.
     HWND target = GetLastActivePopup(h);
     if (!IsWindowVisible(target)) target = h;
     if (!SetForegroundWindow(target)) { // Windows can deny activation to background launches.
@@ -232,23 +234,35 @@ std::map<string,string> pageVersions;
 std::future<PluginSnapshot> pluginScan;
 std::optional<PluginSnapshot> pendingPlugins;
 HANDLE pluginWatch = INVALID_HANDLE_VALUE;
+constexpr UINT_PTR meterTimer = 2;
 enum class MeterMode { off, levels, spectrum };
-MeterMode meter = MeterMode::off;
+MeterMode meter = MeterMode::off; // Subscription can outlive a background pause.
+bool meterRunning = false;
+bool meterHidden() { return hiddenToTray || IsIconic(window); }
+void pauseMeter() {
+    if (!meterRunning) return;
+    meterRunning = false;
+    KillTimer(window, meterTimer);
+    if (station && station->audio()) station->engine().stopFocus();
+}
 void stopMeter() {
-    KillTimer(window, 2);
-    if (meter != MeterMode::off && station && station->audio()) station->engine().stopFocus();
+    pauseMeter();
     meter = MeterMode::off;
 }
 void meterUnavailable() {
     stopMeter();
     view->PostWebMessageAsJson(L"{\"levels\":null}");
 }
+void resumeMeter() {
+    if (meterRunning || meter == MeterMode::off || meterHidden()) return;
+    if (station->active() < 0 || station->engine().str("pause") == "yes") return;
+    meterRunning = SetTimer(window, meterTimer, 32, nullptr) != 0;
+    if (!meterRunning) meterUnavailable();
+}
 void meterTick() {
-    if (meter == MeterMode::off || !view || !station->audio()) return;
-    if (hiddenToTray || IsIconic(window)) {
-        station->engine().stopFocus();
-        return;
-    }
+    if (!meterRunning || !view) return;
+    if (meterHidden()) { pauseMeter(); return; }
+    if (!station->audio()) return;
     focus::Frame frame;
     const auto& levels = frame.levels;
     switch (station->engine().readFocus(meter == MeterMode::spectrum, frame)) {
@@ -787,10 +801,10 @@ void handle(const string &message) {
         if (cmd == "levels") {
             stopMeter();
             const auto [action, id] = split(arg);
-            if ((action == "on" || action == "spectrum") && !hiddenToTray && station->active() >= 0 &&
+            if ((action == "on" || action == "spectrum") && station->active() >= 0 &&
                 std::any_of(focusPresets.begin(), focusPresets.end(), [&](const auto& p) { return p.id == id; })) {
                 meter = action == "spectrum" ? MeterMode::spectrum : MeterMode::levels;
-                if (!SetTimer(window, 2, 32, nullptr)) meterUnavailable();
+                resumeMeter(); // A request arriving while hidden must not start analysis.
             }
             return;
         }
@@ -1251,6 +1265,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (!hiddenToTray) {
             if (ensureTrayIcon(h)) {
                 hiddenToTray = true;
+                pauseMeter();
                 if (controller) controller->put_IsVisible(FALSE);
                 ShowWindow(h, SW_HIDE);
             } else {
@@ -1289,11 +1304,13 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     }
     case WM_SIZE:
+        if (w == SIZE_MINIMIZED) pauseMeter();
         if (controller && !hiddenToTray && !splash.visible()) controller->put_IsVisible(w != SIZE_MINIMIZED);
         if (w != SIZE_MINIMIZED) {
             if (splash.visible()) InvalidateRect(h, nullptr, FALSE);
             resize();
             publishWindowState();
+            resumeMeter();
         }
         return 0;
     case WM_MOVE:
@@ -1301,7 +1318,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_TIMER:
         if (w == 1) { pollCredentialJob(); publish(false); publishUpdates(); }
-        else if (w == 2) meterTick();
+        else if (w == meterTimer) meterTick();
         else if (w == 5) pollPlugins();
         else if (w == trayRetryTimer) ensureTrayIcon(h);
         else if (w == StartupSplash::timer) splash.tick(h);

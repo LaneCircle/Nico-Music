@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             if name == 'C' and '--spectrum' in sys.argv:
                 from math import sin, tau
                 tone = lambda hz: b''.join(int(10000*sin(tau*hz*i/8000)).to_bytes(2, 'little', signed=True) for i in range(8000))
-                w.writeframes((tone(500) + tone(1800)) * 12)
+                w.writeframes((tone(500) + tone(1800)) * 20)
             elif name == 'C' and '--focus' in sys.argv:
                 # One second of a quiet 1 kHz tone, then two seconds of silence.
                 period = b''.join(v.to_bytes(2, 'little', signed=True) for v in (0,362,512,362,0,-362,-512,-362))
@@ -127,8 +127,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 CanvasRenderingContext2D.prototype.moveTo=function(x,y){
                   if(this.canvas.classList.contains('halo-ring')) {if(inkLengths.length===128) inkLengths=[]; inkLengths.push(160-Math.hypot(x,y));}
                   return move.call(this,x,y);
-                };window.peaks=new Set();chrome.webview.addEventListener('message',({data})=>{
-                if(data.spectrum?.length===128) peaks.add(data.spectrum.indexOf(Math.max(...data.spectrum)));
+                };window.peaks=new Set();window.spectrumPackets=0;chrome.webview.addEventListener('message',({data})=>{
+                if(data.spectrum?.length===128) {
+                  ++spectrumPackets; peaks.add(data.spectrum.indexOf(Math.max(...data.spectrum)));
+                }
             });send('play 0');send('volume 0')""")
             until(lambda: js('state.index===0 && state.playing && state.volume===0'))
             js("$('cover').click()")
@@ -140,6 +142,38 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 return any(21<=i<=26 for i in seen) and any(52<=i<=57 for i in seen)
             until(both_needles)
             assert js('[...peaks].some(i=>i>=21 && i<=26) && [...peaks].some(i=>i>=52 && i<=57)')
+
+            user32 = ctypes.windll.user32
+            user32.FindWindowW.restype = ctypes.c_void_p
+            hwnd = ctypes.c_void_p(user32.FindWindowW('NicoMusicStudio', None))
+            owner = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            assert owner.value == proc.pid
+            # Exercise native window handling even if the renderer's subscription
+            # messages are delayed or suppressed during the visibility change.
+            js("window.sendToHost=send; send=msg=>msg.startsWith('levels ') ? false : sendToHost(msg)")
+
+            def check_background_meter(restore):
+                until(lambda: js('document.hidden && state.playing && !state.paused'))
+                elapsed = js('state.elapsed')
+                # Allow an already queued packet to arrive before sampling.
+                until(lambda: js(f'state.elapsed>{elapsed}'))
+                elapsed, packets = js('[state.elapsed,spectrumPackets]')
+                until(lambda: js(f'state.elapsed>{elapsed}'))
+                assert js(f'state.index===0 && state.playing && spectrumPackets==={packets}')
+                restore(hwnd, until)
+                until(lambda: js(f"!document.hidden && state.index===0 && state.playing && "
+                                 f"document.body.dataset.focusPreset==='wavehalo' && spectrumPackets>{packets}"))
+
+            js("send('window minimize')")
+            until(lambda: user32.IsIconic(hwnd))
+            check_background_meter(check_taskbar_restore)
+            js("send('window tray')")
+            until(lambda: not user32.IsWindowVisible(hwnd))
+            js("sendToHost('levels spectrum wavehalo')")  # In-flight request must wait for restore.
+            check_background_meter(check_tray_restore)
+            js("send=sendToHost")
+
             js("window.barOpacity=()=>Number(getComputedStyle(document.querySelector('canvas.halo-ring')).opacity);send('pause')")
             until(lambda: js('state.paused && barOpacity()>0 && barOpacity()<1'))
             until(lambda: js('barOpacity()===0 && !$("focusView").hidden'))
@@ -163,10 +197,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                     assert delta.getbbox(), 'bars must actually render'
                     for box in [(0,0,a,2),(0,b-2,a,b),(0,0,2,b),(a-2,0,a,b)]:
                         assert max(v for _,v in delta.crop(box).getextrema())<=2, (index,box)
-            js("send('repeat off');send('seek 23')")
+            js("send('repeat off');send('seek '+(state.duration-1))")
             until(lambda: js('!$("focusView").hidden && !state.playing && barOpacity()<1 && barOpacity()>0'))
             until(lambda: js('state.index<0 && $("focusView").hidden'))
-            print('OK: live frequency needles, WebView2 edge pixels across two cover switches, pause/resume and EOF fades')
+            print('OK: live frequency needles, minimize/tray suspend and resume during playback, cover switches and fades')
             sys.exit(0)
         if '--hot-plugins' in sys.argv:
             from hot_plugins import exercise
