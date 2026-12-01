@@ -34,6 +34,8 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.media:media:1.7.0")
 }
 
 // Keep the bundled ui/ in sync with the desktop client.

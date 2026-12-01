@@ -15,7 +15,13 @@ import java.util.concurrent.Executors
  * `repeat` commands and expects the same state JSON back. Playback and source
  * resolution happen through the native library.
  */
-class Session(context: Context, private val deliver: (String) -> Unit) {
+class Session(context: Context, deliver: (String) -> Unit) {
+
+    private val appContext = context.applicationContext
+    /** Rebound when the activity is recreated; the service may outlive it. */
+    var deliver: ((String) -> Unit)? = deliver
+    /** Notified after every state publish so the notification can follow. */
+    var onState: ((title: String, playing: Boolean, paused: Boolean) -> Unit)? = null
 
     private val library = Library(context)
     private val caBundle = prepareCaBundle(context)
@@ -57,6 +63,7 @@ class Session(context: Context, private val deliver: (String) -> Unit) {
     }
 
     val mpvAvailable: Boolean get() = handle != 0L
+    val isPlaying: Boolean get() = playing && index >= 0
 
     fun close() {
         handler.removeCallbacks(ticker)
@@ -98,6 +105,19 @@ class Session(context: Context, private val deliver: (String) -> Unit) {
             "play" -> playIndex(arg.toIntOrNull() ?: return, rebuildQueue = false)
             "playset" -> playSelection(arg)
             "pause" -> togglePause()
+            "resume" -> {
+                command("set pause no")
+                publish(withLibrary = false)
+            }
+            "pause-only" -> {
+                command("set pause yes")
+                publish(withLibrary = false)
+            }
+            "stop" -> {
+                stopPlayback()
+                index = -1
+                publish(withLibrary = true)
+            }
             "next" -> step(1)
             "prev" -> step(-1)
             "seek" -> arg.toIntOrNull()?.let { command("seek $it absolute") }
@@ -192,6 +212,7 @@ class Session(context: Context, private val deliver: (String) -> Unit) {
             command("set http-header-fields \"\"")
         }
         command("loadfile $stream")
+        PlaybackService.start(appContext)
         // Temporary diagnostics: mpv is polled instead of evented, so log the
         // properties that explain a stuck "loading" state.
         handler.postDelayed({
@@ -256,6 +277,7 @@ class Session(context: Context, private val deliver: (String) -> Unit) {
         command("stop")
         playing = false
         handler.removeCallbacks(ticker)
+        PlaybackService.stop(appContext)
     }
 
     private fun command(text: String): Boolean {
@@ -303,7 +325,8 @@ class Session(context: Context, private val deliver: (String) -> Unit) {
         }
 
         if (error != null) json.put("error", error)
-        deliver(json.toString())
+        deliver?.invoke(json.toString())
+        onState?.invoke(title, json.optBoolean("playing"), json.optBoolean("paused"))
     }
 
     companion object {

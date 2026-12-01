@@ -56,7 +56,12 @@ class MainActivity : Activity() {
             }
         }
 
-        session = Session(this) { json -> deliver(json) }
+        val existing = SessionHolder.instance
+        session = existing ?: Session(this) { json -> deliver(json) }.also { SessionHolder.instance = it }
+        session?.deliver = { json -> deliver(json) }
+        session?.onState = { title, playing, paused ->
+            SessionHolder.service?.update(title, playing, paused)
+        }
         web.addJavascriptInterface(Bridge(), "NativeBridge")
         WebViewCompat.addDocumentStartJavaScript(web, SHIM, setOf("*"))
         web.loadUrl("https://appassets.androidplatform.net/assets/ui/index.html")
@@ -77,7 +82,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        session?.close()
+        // Keep playing in the background; the service owns the player now.
+        session?.deliver = null
+        session?.onState = null
+        if (session?.isPlaying != true) session?.close()
         web.destroy()
         super.onDestroy()
     }
