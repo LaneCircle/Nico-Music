@@ -112,13 +112,20 @@ inline bool isControl(unsigned cp) { return cp < 0x20 || (cp >= 0x7F && cp <= 0x
 
 // Mirrors the plugins' Label(): control characters become spaces, the result is
 // trimmed of Unicode whitespace, then cut to a code-point limit.
-inline std::string labelText(const std::string& text, std::size_t limit) {
+inline std::string labelText(const std::string& text, std::size_t limit,
+                             bool collapseControls = false) {
     std::string cleaned;
+    bool pendingSpace = false;
     for (std::size_t i = 0; i < text.size();) {
         std::size_t width = 1;
         unsigned cp = decode(text, i, width);
-        if (isControl(cp)) cleaned += ' ';
-        else cleaned.append(text, i, width);
+        if (isControl(cp)) {
+            if (!collapseControls) cleaned += ' ';
+            else pendingSpace = true;
+        } else {
+            if (pendingSpace) { cleaned += ' '; pendingSpace = false; }
+            cleaned.append(text, i, width);
+        }
         i += width;
     }
     std::size_t begin = 0, end = cleaned.size();

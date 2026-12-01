@@ -84,7 +84,7 @@ Response get(const Request& request) {
         return out;
     }
 
-    Handle session(WinHttpOpen(L"NicoMusic/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    Handle session(WinHttpOpen(L"NicoMusic/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session) {
         out.error = Error::Network;
@@ -115,6 +115,7 @@ Response get(const Request& request) {
     std::wstring headers;
     headers += L"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) NicoMusic\r\n";
     headers += L"Accept: */*\r\n";
+    headers += L"Accept-Language: zh-CN,zh;q=0.9,en;q=0.8\r\n";
     if (!request.referer.empty()) headers += L"Referer: " + widen(request.referer) + L"\r\n";
     if (!request.cookie.empty()) headers += L"Cookie: " + widen(request.cookie) + L"\r\n";
     if (!request.range.empty()) headers += L"Range: bytes=" + widen(request.range) + L"\r\n";
