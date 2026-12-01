@@ -15,7 +15,8 @@ object NativeResolver {
 
     @JvmStatic external fun run(name: String, args: Array<String>): String
 
-    @JvmStatic external fun credential(name: String, command: String): Int
+    /** Returns 20 saved, 21 empty, 22 invalid, 23 failed (same codes as the desktop helpers). */
+    @JvmStatic external fun credentialAction(name: String, action: String, value: String): Int
 
     fun isSupported(name: String) = loaded.contains(name)
 }

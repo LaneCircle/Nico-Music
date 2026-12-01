@@ -48,6 +48,25 @@ Java_com_nicomusic_NativeResolver_run(JNIEnv* env, jclass, jstring name, jobject
     return env->NewStringUTF(reply.c_str());
 }
 
+// In-process credential commands: the secret arrives as an argument instead of stdin.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_nicomusic_NativeResolver_credentialAction(JNIEnv* env, jclass, jstring name,
+                                                   jstring action, jstring value) {
+    const std::string source = fromJava(env, name);
+    const std::string op = fromJava(env, action);
+    const std::string secret = fromJava(env, value);
+    res::CredentialResult result;
+    if (source == "netease") result = res::neteaseCredential(op, secret);
+    else if (source == "qqmusic") result = res::qqmusicCredential(op, secret);
+    else result = res::CredentialResult::Invalid;
+    switch (result) {
+    case res::CredentialResult::Saved: return 20;
+    case res::CredentialResult::Empty: return 21;
+    case res::CredentialResult::Invalid: return 22;
+    default: return 23;
+    }
+}
+
 // Credential commands share the same argv contract as the desktop helpers.
 extern "C" JNIEXPORT jint JNICALL
 Java_com_nicomusic_NativeResolver_credential(JNIEnv* env, jclass, jstring name, jstring command) {

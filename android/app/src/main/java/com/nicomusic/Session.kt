@@ -143,8 +143,35 @@ class Session(context: Context, deliver: (String) -> Unit) {
                 index = -1
                 publish(withLibrary = true)
             }
+            "source-credential" -> handleCredential(arg)
             else -> Log.d(TAG, "ignoring command: $message")
         }
+    }
+
+    /**
+     * Mirrors the desktop flow: `source-credential <request> <source> <op> [value]`.
+     * The reply uses the same shape the shared UI already understands.
+     */
+    private fun handleCredential(arg: String) {
+        val parts = arg.split(" ", limit = 4)
+        if (parts.size < 3) return
+        val request = parts[0]
+        val source = parts[1]
+        val action = parts[2]
+        val value = parts.getOrElse(3) { "" }
+        val status = when {
+            source != "netease" && source != "qqmusic" -> "unavailable"
+            action == "status" || action == "clear" || (action == "save" && value.isNotEmpty()) -> {
+                when (NativeResolver.credentialAction(source, action, value)) {
+                    20 -> "saved"
+                    21 -> "empty"
+                    22 -> "invalid"
+                    else -> "failed"
+                }
+            }
+            else -> "invalid"
+        }
+        deliver?.invoke("{\"sourceCredential\":{\"id\":\"$request\",\"status\":\"$status\"}}")
     }
 
     private fun importUrls(list: String, startPlaying: Boolean) {
@@ -320,7 +347,7 @@ class Session(context: Context, deliver: (String) -> Unit) {
                 )
             }
             json.put("tracks", tracks)
-            json.put("sources", JSONArray())
+            json.put("sources", sourcesJson())
             json.put("focusPresets", JSONArray())
         }
 
@@ -328,6 +355,36 @@ class Session(context: Context, deliver: (String) -> Unit) {
         deliver?.invoke(json.toString())
         onState?.invoke(title, json.optBoolean("playing"), json.optBoolean("paused"))
     }
+
+    /** The built-in resolvers presented with the same shape as desktop plugins. */
+    private fun sourcesJson(): JSONArray {
+        val array = JSONArray()
+        array.put(sourceJson("bilibili", "哔哩哔哩", null))
+        array.put(sourceJson("netease", "网易云音乐", credentialHelp("网易云音乐")))
+        array.put(sourceJson("qqmusic", "QQ 音乐", credentialHelp("QQ 音乐")))
+        array.put(sourceJson("fivesing", "5sing 音乐", null))
+        return array
+    }
+
+    private fun sourceJson(id: String, name: String, credential: JSONObject?): JSONObject {
+        val item = JSONObject()
+            .put("id", id)
+            .put("name", name)
+            .put("version", "")
+            .put("hasHome", true)
+            .put("page", false)
+            .put("icon", "")
+            .put("revision", "")
+            .put("extensions", JSONArray())
+        if (credential != null) item.put("credentialSettings", credential)
+        return item
+    }
+
+    private fun credentialHelp(label: String): JSONObject = JSONObject()
+        .put("title", "$label 登录凭据")
+        .put("help", "在浏览器登录 $label 网页版，复制请求头里的整行 Cookie 粘贴到下面。凭据只保存在本机应用私有目录。")
+        .put("label", "Cookie")
+        .put("placeholder", "粘贴 Cookie 或其中的登录字段")
 
     companion object {
         private const val TAG = "NicoMusicSession"

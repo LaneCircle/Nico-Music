@@ -18,4 +18,11 @@ int qqmusicRun(const std::vector<std::string>& args, std::string& reply);
 int fivesingRun(const std::vector<std::string>& args, std::string& reply);
 int bilibiliRun(const std::vector<std::string>& args, std::string& reply);
 
+// Credential commands for in-process callers (the Android client). The desktop
+// helpers read the secret from stdin; here it is passed directly because a
+// library has no stdin of its own.
+enum class CredentialResult { Saved, Empty, Invalid, Failed };
+CredentialResult neteaseCredential(const std::string& action, const std::string& value);
+CredentialResult qqmusicCredential(const std::string& action, const std::string& value);
+
 } // namespace res

@@ -533,6 +533,25 @@ int credential(const string& op) {
 
 } // namespace
 
+CredentialResult res::qqmusicCredential(const std::string& action, const std::string& value) {
+    try {
+        if (action == "status") return hasSavedSession() ? CredentialResult::Saved : CredentialResult::Empty;
+        if (action == "clear") {
+            clearSession();
+            return CredentialResult::Empty;
+        }
+        if (action == "save") {
+            importCookie(value);
+            return CredentialResult::Saved;
+        }
+        return CredentialResult::Invalid;
+    } catch (const Failure&) {
+        return CredentialResult::Invalid;
+    } catch (...) {
+        return CredentialResult::Failed;
+    }
+}
+
 int res::qqmusicRun(const std::vector<std::string>& args, std::string& reply) {
     try {
         if (args.size() == 1 && args[0].rfind("credential-", 0) == 0)
