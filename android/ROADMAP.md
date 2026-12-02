@@ -39,17 +39,21 @@
 暂定不做。要做优先顺序：包装 AO 自己喂分析器（准，工作量大）→
 `RECORD_AUDIO` + Visualizer（省事，权限可疑）。
 
-### 4. 音频焦点（重要，建议尽早）
+### 4. 音频焦点与耳机拔出 —— 已实现，待实测
 
-目前**没有申请 AudioFocus**，后果：
+代码已落地（`Session.kt`），行为约定：
 
-- 别的 App 放声音时，我们不会自动暂停
-- 来电时不会自动暂停
-- 我们播放时不会让别的 App 暂停
+| 事件 | 反应 |
+|---|---|
+| `AUDIOFOCUS_LOSS`（其他 App 占用） | 暂停，不自动恢复 |
+| `AUDIOFOCUS_LOSS_TRANSIENT`（来电/导航） | 暂停，事件结束后自动恢复 |
+| `LOSS_TRANSIENT_CAN_DUCK`（通知音） | 音量压到 1/4，结束后复原，不中断 |
+| `AUDIOFOCUS_GAIN` | 撤销压低；临时打断过的继续播放 |
+| `ACTION_AUDIO_BECOMING_NOISY`（拔耳机/蓝牙断开） | 暂停并推送状态 |
 
-实现：`AudioManager.requestAudioFocus` + `AudioFocusRequest`，失焦时
-`pause`，恢复时视情况 `resume`。顺带处理耳机拔出 / 蓝牙断开
-（`ACTION_AUDIO_BECOMING_NOISY`），现在断开后 mpv 可能继续播。
+已验证：`requestAudioFocus` 返回 GRANTED，播放正常。
+**未实测**：来电/其他 App 抢占、拔耳机断开（adb 注入造不出这些场景，
+需要人工验证一次）。
 
 ### 5. 歌单文件互传（.nicomix）
 
@@ -105,5 +109,5 @@
 | 应用内登录 | ⚠️ 页面能打开，未真正登录验证 |
 | 蓝牙耳机出声 | ⚠️ 理论可用，未实测 |
 | 蓝牙耳机按键 | ⚠️ 走 MediaSession，未实测 |
-| 来电/其他 App 抢占音频 | ❌ 未实现音频焦点 |
-| 耳机拔出自动暂停 | ❌ 未实现 |
+| 来电/其他 App 抢占音频 | ⚠️ 已实现（焦点申请已验证），打断场景未实测 |
+| 耳机拔出 / 蓝牙断开自动暂停 | ⚠️ 已实现，未实测 |

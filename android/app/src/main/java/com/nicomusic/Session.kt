@@ -58,6 +58,13 @@ class Session(context: Context, deliver: (String) -> Unit) {
     // Shuffle bag: every track once before any repeats, like the desktop client.
     private var shuffleOrder: MutableList<Int> = mutableListOf()
     private var shufflePos = -1
+    // Audio focus: pause when another app or a call takes over, resume afterwards.
+    private val audioManager =
+        appContext.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    private var focusRequest: android.media.AudioFocusRequest? = null
+    private var resumeOnGain = false
+    private var duckedVolume: Int? = null
+    private var noisyReceiver: android.content.BroadcastReceiver? = null
     @Volatile private var playing = false
 
     private val ticker = object : Runnable {
@@ -74,6 +81,7 @@ class Session(context: Context, deliver: (String) -> Unit) {
         command("set ytdl no")
         command("set tls-ca-file \"$caBundle\"")
         applyEqualizer(NativeEqualizer.load(eqPath), request = 0, publishIt = false)
+        registerNoisyReceiver()
     }
 
     private fun prepareCaBundle(context: Context): String {
@@ -92,6 +100,9 @@ class Session(context: Context, deliver: (String) -> Unit) {
     val isPlaying: Boolean get() = playing && index >= 0
 
     fun close() {
+        abandonFocus()
+        noisyReceiver?.let { runCatching { appContext.unregisterReceiver(it) } }
+        noisyReceiver = null
         handler.removeCallbacks(ticker)
         worker.shutdownNow()
         if (handle != 0L) NativePlayer.destroy(handle)
@@ -240,6 +251,95 @@ class Session(context: Context, deliver: (String) -> Unit) {
 
     private fun replyCredential(request: String, status: String) {
         deliver?.invoke("{\"sourceCredential\":{\"id\":\"$request\",\"status\":\"$status\"}}")
+    }
+
+    private fun registerNoisyReceiver() {
+        // Fires when headphones are unplugged or a Bluetooth sink disconnects.
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action != android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+                Log.d(TAG, "audio becoming noisy: pausing")
+                if (index >= 0) {
+                    command("set pause yes")
+                    playing = false
+                    handler.removeCallbacks(ticker)
+                    publish(withLibrary = false)
+                }
+            }
+        }
+        noisyReceiver = receiver
+        val filter = android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            appContext.registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            appContext.registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun requestFocus() {
+        if (focusRequest != null) return
+        val attributes = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val request = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attributes)
+            .setOnAudioFocusChangeListener { change -> onFocusChange(change) }
+            .build()
+        val result = audioManager.requestAudioFocus(request)
+        focusRequest = request
+        Log.d(TAG, "audio focus request -> $result")
+    }
+
+    private fun abandonFocus() {
+        focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        focusRequest = null
+        resumeOnGain = false
+    }
+
+    private fun onFocusChange(change: Int) {
+        Log.d(TAG, "audio focus change: $change")
+        when (change) {
+            android.media.AudioManager.AUDIOFOCUS_LOSS -> {
+                resumeOnGain = false
+                pauseForFocus()
+            }
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                resumeOnGain = true
+                pauseForFocus()
+            }
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Duck instead of stopping: a notification sound should not interrupt playback.
+                if (duckedVolume == null) {
+                    val current = NativePlayer.property(handle, "volume")?.toDoubleOrNull()?.toInt() ?: 70
+                    duckedVolume = current
+                    command("set volume ${(current / 4).coerceAtLeast(5)}")
+                }
+            }
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> {
+                duckedVolume?.let {
+                    command("set volume $it")
+                    duckedVolume = null
+                }
+                if (resumeOnGain && index >= 0) {
+                    resumeOnGain = false
+                    command("set pause no")
+                    playing = true
+                    handler.removeCallbacks(ticker)
+                    handler.post(ticker)
+                    publish(withLibrary = false)
+                }
+            }
+        }
+    }
+
+    private fun pauseForFocus() {
+        if (index < 0) return
+        command("set pause yes")
+        playing = false
+        handler.removeCallbacks(ticker)
+        publish(withLibrary = false)
     }
 
     private fun beginEdit(kind: String, count: Int) {
@@ -477,6 +577,7 @@ class Session(context: Context, deliver: (String) -> Unit) {
         } else {
             command("set http-header-fields \"\"")
         }
+        requestFocus()
         command("loadfile $stream")
         PlaybackService.start(appContext)
         // Temporary diagnostics: mpv is polled instead of evented, so log the
@@ -563,6 +664,7 @@ class Session(context: Context, deliver: (String) -> Unit) {
     }
 
     private fun stopPlayback() {
+        abandonFocus()
         command("stop")
         playing = false
         handler.removeCallbacks(ticker)
