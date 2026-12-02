@@ -93,7 +93,23 @@
 遇到 `.m4s` 之类的直链会尝试 `[ytdl_hook]`，在安卓上找不到 Python 会报错。
 启动时 `set ytdl no`。
 
-### 6. 桌面窗口栏要按平台隐藏
+### 6. 均衡器要复用桌面的实现，命令是 af add / af remove
+`src/audio/equalizer.cpp` 只有 `save()` 用了 Win32（原子替换），改成直接写入后
+即可编进安卓库。应用滤波图的命令与桌面一致：
+
+```
+af remove @nicomusic-eq      # 先移除同名滤镜，避免叠加
+af add "<filter graph>"      # 桌面 player.cpp 也是这么做的
+```
+
+⚠️ 不要用 `af set` / `af clr`，在这个 libmpv 上会报
+`Command af: required argument value not set`。
+
+预设 id 来自 VLC 数据集：flat / classical / club / dance / fullbass /
+fullbasstreble / fulltreble / headphone / largehall / live / party / pop /
+reggae / rock / ska / soft / softrock / techno，另有 `custom` 与 `off`。
+
+### 7. 桌面窗口栏要按平台隐藏
 `ui/` 是桌面和手机共用的，垫片在文档起始处给 `<html>` 加
 `platform-android` class，共享样式里用 `html.platform-android .windowBar{display:none}` 隐藏。
 

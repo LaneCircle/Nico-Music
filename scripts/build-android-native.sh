@@ -39,9 +39,10 @@ mkdir -p "$OUT/obj"
 
 FLAGS=(-std=c++17 -O2 -fPIC -Wall -Wextra -fvisibility=hidden
        -DNICOMUSIC_RESOLVER_AS_LIBRARY
-       -I"$ROOT/src/resolvers" -I"$MPV/include")
+       -I"$ROOT/src/resolvers" -I"$ROOT/src/audio" -I"$MPV/include")
 
 SOURCES=(
+  "$ROOT/src/audio/equalizer.cpp"
   "$ROOT/src/resolvers/netease.cpp"
   "$ROOT/src/resolvers/qqmusic.cpp"
   "$ROOT/src/resolvers/fivesing.cpp"
@@ -51,6 +52,7 @@ SOURCES=(
   "$ROOT/src/android/native_entry.cpp"
   "$ROOT/src/android/resolver_jni.cpp"
   "$ROOT/src/android/mpv_jni.cpp"
+  "$ROOT/src/android/equalizer_jni.cpp"
 )
 
 for src in "${SOURCES[@]}"; do

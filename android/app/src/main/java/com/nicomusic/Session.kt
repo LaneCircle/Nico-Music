@@ -24,6 +24,8 @@ class Session(context: Context, deliver: (String) -> Unit) {
     var onState: ((title: String, playing: Boolean, paused: Boolean) -> Unit)? = null
 
     private val library = Library(context)
+    private val eqPath = java.io.File(context.filesDir, "equalizer.txt").absolutePath
+    private var eqCatalog: String? = null
     private val caBundle = prepareCaBundle(context)
     private val handle = NativePlayer.create()
     private val worker = Executors.newSingleThreadExecutor()
@@ -48,6 +50,7 @@ class Session(context: Context, deliver: (String) -> Unit) {
         // for a Python helper that does not exist here.
         command("set ytdl no")
         command("set tls-ca-file \"$caBundle\"")
+        applyEqualizer(NativeEqualizer.load(eqPath), request = 0, publishIt = false)
     }
 
     private fun prepareCaBundle(context: Context): String {
@@ -144,6 +147,21 @@ class Session(context: Context, deliver: (String) -> Unit) {
                 publish(withLibrary = true)
             }
             "source-credential" -> handleCredential(arg)
+            "eq-preview" -> {
+                val filter = NativeEqualizer.preview(arg, eqPath)
+                applyAfFilter(filter)
+            }
+            "eq-set" -> {
+                val space = arg.indexOf(' ')
+                if (space <= 0) return
+                val request = arg.substring(0, space).toIntOrNull() ?: return
+                val body = arg.substring(space + 1)
+                val reply = NativeEqualizer.apply(body, eqPath)
+                applyEqualizer(reply, request, publishIt = true)
+            }
+            "levels" -> deliver?.invoke("{\"levels\":null}")
+            "debug" -> Log.d(TAG, "af=" + (NativePlayer.property(handle, "af") ?: "null") +
+                    " volume=" + (NativePlayer.property(handle, "volume") ?: "null"))
             else -> Log.d(TAG, "ignoring command: $message")
         }
     }
@@ -175,6 +193,35 @@ class Session(context: Context, deliver: (String) -> Unit) {
 
     private fun replyCredential(request: String, status: String) {
         deliver?.invoke("{\"sourceCredential\":{\"id\":\"$request\",\"status\":\"$status\"}}")
+    }
+
+    /** Applies the C++ reply: update mpv's filter chain and publish the state. */
+    private fun applyEqualizer(reply: String, request: Int, publishIt: Boolean) {
+        val json = runCatching { JSONObject(reply) }.getOrNull() ?: return
+        if (json.has("error")) {
+            if (publishIt) deliver?.invoke("{\"equalizer\":{\"request\":$request,\"error\":" +
+                    JSONObject.quote(json.optString("error")) + "}}")
+            return
+        }
+        applyAfFilter(json.optString("filter"))
+        if (json.has("presets")) eqCatalog = json.toString()
+        if (publishIt) {
+            json.put("request", request)
+            if (request != 0) {
+                json.remove("frequencies")
+                json.remove("presets")
+            }
+            deliver?.invoke("{\"equalizer\":" + json.toString() + "}")
+        }
+    }
+
+    /** mpv's `af` property carries the same graph the desktop builds. */
+    private fun applyAfFilter(filter: String) {
+        // Same shape as src/audio/player.cpp: a named filter that is replaced,
+        // never stacked.
+        command("af remove @nicomusic-eq")
+        if (filter.isEmpty()) return
+        if (!command("af add \"$filter\"")) Log.w(TAG, "equalizer filter rejected by mpv")
     }
 
     private fun handleCredential(arg: String) {

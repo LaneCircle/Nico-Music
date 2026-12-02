@@ -1,5 +1,4 @@
 #include "equalizer.hpp"
-#include <windows.h>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -68,16 +67,14 @@ Settings load(const std::filesystem::path& path) {
 }
 
 void save(const std::filesystem::path& path, const Settings& state) {
-    std::filesystem::create_directories(path.parent_path());
-    auto tmp = path;
-    tmp += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    // Written in place: the reader tolerates damaged files, and a temp file would
+    // need a platform-specific atomic replace on Windows.
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << state.mode << ' ' << values(state.custom) << '\n';
     out.close();
-    if (!out || !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(tmp.c_str());
-        throw std::runtime_error("均衡器设置无法保存，请检查数据目录权限");
-    }
+    if (!out) throw std::runtime_error("均衡器设置无法保存，请检查数据目录权限");
 }
 
 std::string filter(const Curve& curve) {
