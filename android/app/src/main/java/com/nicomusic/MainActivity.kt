@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         val loggedIn = SessionHolder.instance?.credentialStatus(id) == 20
         val steps = buildString {
             append("导入方式（任选其一）：\n")
-            append("· 在「添加链接」里粘贴单曲或歌单地址\n")
+            append("· 点右上角的 ＋（或空列表的「添加链接」）粘贴地址\n")
             append("· 在别的 App 里分享链接到 NicoMusic\n\n")
             if (needsLogin) {
                 append(if (loggedIn) "登录状态：已登录" else "登录状态：未登录（会员曲目需要登录）")
