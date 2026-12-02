@@ -62,6 +62,7 @@ class MainActivity : Activity() {
         session?.onState = { title, playing, paused ->
             SessionHolder.service?.update(title, playing, paused)
         }
+        session?.onSourceInfo = { id -> showSourceInfo(id) }
         web.addJavascriptInterface(Bridge(), "NativeBridge")
         WebViewCompat.addDocumentStartJavaScript(web, SHIM, setOf("*"))
         web.loadUrl("https://appassets.androidplatform.net/assets/ui/index.html")
@@ -71,6 +72,47 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (intent != null) handleShare(intent)
+    }
+
+    /**
+     * Explains what a source entry is and how to import from it. Without this the
+     * sidebar icons look clickable but do nothing on Android (there are no plugin
+     * pages to browse).
+     */
+    private fun showSourceInfo(id: String) {
+        val name = when (id) {
+            "netease" -> "网易云音乐"
+            "qqmusic" -> "QQ 音乐"
+            "fivesing" -> "5sing 音乐"
+            "bilibili" -> "哔哩哔哩"
+            else -> id
+        }
+        val needsLogin = id == "netease" || id == "qqmusic"
+        val loggedIn = SessionHolder.instance?.credentialStatus(id) == 20
+        val steps = buildString {
+            append("导入方式（任选其一）：\n")
+            append("· 在「添加链接」里粘贴单曲或歌单地址\n")
+            append("· 在别的 App 里分享链接到 NicoMusic\n\n")
+            if (needsLogin) {
+                append(if (loggedIn) "登录状态：已登录" else "登录状态：未登录（会员曲目需要登录）")
+            } else {
+                append("此音源无需登录")
+            }
+        }
+        val builder = android.app.AlertDialog.Builder(this)
+            .setTitle(name)
+            .setMessage(steps)
+            .setPositiveButton("知道了", null)
+        if (needsLogin && !loggedIn) {
+            builder.setNeutralButton("去登录") { _, _ -> openLogin(id) }
+        }
+        builder.show()
+    }
+
+    private fun openLogin(source: String) {
+        startActivity(
+            Intent(this, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_SOURCE, source)
+        )
     }
 
     /** Accepts ACTION_SEND links so other apps can push a song here. */

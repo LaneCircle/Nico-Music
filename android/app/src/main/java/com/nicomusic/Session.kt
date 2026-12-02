@@ -22,6 +22,8 @@ class Session(context: Context, deliver: (String) -> Unit) {
     var deliver: ((String) -> Unit)? = deliver
     /** Notified after every state publish so the notification can follow. */
     var onState: ((title: String, playing: Boolean, paused: Boolean) -> Unit)? = null
+    /** Shows the per-source help sheet; the UI's source entries otherwise do nothing. */
+    var onSourceInfo: ((sourceId: String) -> Unit)? = null
 
     private val library = Library(context)
     private val eqPath = java.io.File(context.filesDir, "equalizer.txt").absolutePath
@@ -175,6 +177,11 @@ class Session(context: Context, deliver: (String) -> Unit) {
                 endEdit()
                 publish(withLibrary = true)
             }
+            "source" -> {
+                val id = arg.trim()
+                if (id.isNotEmpty()) handler.post { onSourceInfo?.invoke(id) }
+            }
+            "project" -> Unit
             "source-credential" -> handleCredential(arg)
             // Debug-only path (reachable through the `cmd:` share hook) that skips
             // the UI confirmation so the import pipeline can be tested on device.
@@ -222,6 +229,11 @@ class Session(context: Context, deliver: (String) -> Unit) {
         replyCredential(request, if (code == 20) "saved" else "invalid")
         publish(withLibrary = false)
     }
+
+    /** 20 = saved, 21 = empty, other = unsupported. */
+    fun credentialStatus(source: String): Int =
+        if (source == "netease" || source == "qqmusic")
+            NativeResolver.credentialAction(source, "status", "") else -1
 
     private fun storedStatus(source: String): String =
         if (NativeResolver.credentialAction(source, "status", "") == 20) "saved" else "empty"
