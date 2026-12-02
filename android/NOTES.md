@@ -137,8 +137,27 @@ adb shell am start -a android.intent.action.SEND -t text/plain \
 adb exec-out screencap -p > shot.png
 ```
 
+## 发布签名
+
+- 密钥库：`~/nicomusic-release.jks`（别名 `nicomusic`）
+- 口令：`android/keystore.properties`（权限 600，已在 .gitignore 里）
+- **这两样丢了就再也无法覆盖安装升级**，只能让所有人卸载重装。务必单独备份。
+
+```bash
+# 出包
+cd android && gradle :app:assembleRelease
+# 产物
+app/build/outputs/apk/release/app-release.apk
+# 验签
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs <apk>
+```
+
+⚠️ 签名与调试版不同，**从 debug 换到 release 必须先卸载**（会清掉曲库与
+localStorage 里的歌单/收藏）。
+
 ## 当前已知缺口
 
 - 手机端**没有登录态**：QQ/网易云 VIP 曲目会 `auth_required`；B 站、5sing 匿名可用
 - 均衡器 / 频谱 / 专注模式 / 插件设置页的命令还没接
-- shuffle 目前是"随机下一首"，桌面端是不重复洗牌
+- 频谱（levels）暂返回 null，共享 UI 会隐藏频谱
+- 歌单导入的 UI 确认流程需要用户从"添加链接"入口发起，自动化无法模拟

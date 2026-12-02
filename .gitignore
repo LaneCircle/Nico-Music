@@ -48,3 +48,5 @@ library.tsv.*.tmp
 /android/app/build/
 /android/app/src/main/assets/ui/
 /android/app/src/main/jniLibs/
+/android/keystore.properties
+*.jks
