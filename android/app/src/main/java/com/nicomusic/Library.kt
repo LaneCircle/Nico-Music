@@ -59,6 +59,13 @@ class Library(context: Context) {
         return true
     }
 
+    /** Restores a snapshot for undo/redo. */
+    fun replaceAll(next: List<Track>) {
+        tracks.clear()
+        tracks.addAll(next)
+        save()
+    }
+
     fun removeUrls(urls: Set<String>): Boolean {
         val removed = tracks.removeAll { it.url in urls }
         if (removed) save()

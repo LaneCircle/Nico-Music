@@ -26,6 +26,24 @@ class Session(context: Context, deliver: (String) -> Unit) {
     private val library = Library(context)
     private val eqPath = java.io.File(context.filesDir, "equalizer.txt").absolutePath
     private var eqCatalog: String? = null
+    // Library edit history for the UI's undo/redo buttons.
+    private data class Edit(
+        val id: String,
+        val kind: String,
+        val count: Int,
+        val before: List<Track>,
+        val after: List<Track>
+    )
+    private val history = mutableListOf<Edit>()
+    private var editSeq = 0
+    private var editBefore: List<Track>? = null
+    private var editKind = ""
+    private var editCount = 1
+    private var pendingEdit: JSONObject? = null
+    private var pendingHistory: JSONObject? = null
+    private var pendingCollection: List<Pair<String, String>>? = null
+    private var collectionId = 0
+    private var collectionSource = ""
     private val caBundle = prepareCaBundle(context)
     private val handle = NativePlayer.create()
     private val worker = Executors.newSingleThreadExecutor()
@@ -35,6 +53,9 @@ class Session(context: Context, deliver: (String) -> Unit) {
     private var repeatMode = "off"
     private var queue: MutableList<Int> = mutableListOf()
     private var queuePos = -1
+    // Shuffle bag: every track once before any repeats, like the desktop client.
+    private var shuffleOrder: MutableList<Int> = mutableListOf()
+    private var shufflePos = -1
     @Volatile private var playing = false
 
     private val ticker = object : Runnable {
@@ -98,11 +119,15 @@ class Session(context: Context, deliver: (String) -> Unit) {
                 publish(withLibrary = true)
             }
             "add" -> {
+                beginEdit("import", 1)
                 importUrls(arg, startPlaying = false)
+                endEdit()
                 publish(withLibrary = true)
             }
             "start" -> {
+                beginEdit("import", 1)
                 importUrls(arg, startPlaying = true)
+                endEdit()
                 publish(withLibrary = true)
             }
             "play" -> playIndex(arg.toIntOrNull() ?: return, rebuildQueue = false)
@@ -131,6 +156,7 @@ class Session(context: Context, deliver: (String) -> Unit) {
                 publish(withLibrary = false)
             }
             "remove" -> {
+                beginEdit("delete", 1)
                 val i = arg.toIntOrNull()
                 if (i != null && library.removeAt(i)) {
                     if (i == index) stopPlayback()
@@ -138,15 +164,24 @@ class Session(context: Context, deliver: (String) -> Unit) {
                     queue.clear()
                     queuePos = -1
                 }
+                endEdit()
                 publish(withLibrary = true)
             }
             "removeurls" -> {
                 val urls = arg.split(Regex("\\s+")).filter { it.isNotEmpty() }.toSet()
+                beginEdit("delete", urls.size)
                 if (library.removeUrls(urls)) stopPlayback()
                 index = -1
+                endEdit()
                 publish(withLibrary = true)
             }
             "source-credential" -> handleCredential(arg)
+            // Debug-only path (reachable through the `cmd:` share hook) that skips
+            // the UI confirmation so the import pipeline can be tested on device.
+            "import-force" -> forceImport(arg)
+            "source-collection" -> beginCollection(arg)
+            "collection-decision" -> decideCollection(arg)
+            "history-apply" -> applyHistory(arg)
             "eq-preview" -> {
                 val filter = NativeEqualizer.preview(arg, eqPath)
                 applyAfFilter(filter)
@@ -193,6 +228,115 @@ class Session(context: Context, deliver: (String) -> Unit) {
 
     private fun replyCredential(request: String, status: String) {
         deliver?.invoke("{\"sourceCredential\":{\"id\":\"$request\",\"status\":\"$status\"}}")
+    }
+
+    private fun beginEdit(kind: String, count: Int) {
+        editBefore = library.all().toList()
+        editKind = kind
+        editCount = count
+    }
+
+    private fun endEdit() {
+        val before = editBefore ?: return
+        editBefore = null
+        val after = library.all().toList()
+        if (before == after) return
+        val id = "a${++editSeq}"
+        history.add(Edit(id, editKind, editCount, before, after))
+        if (history.size > 20) history.removeAt(0)
+        pendingEdit = JSONObject().put("id", id).put("kind", editKind).put("count", editCount)
+    }
+
+    private fun applyHistory(arg: String) {
+        val parts = arg.split(" ")
+        val id = parts.getOrNull(0) ?: return
+        val direction = parts.getOrNull(1) ?: return
+        if (direction != "undo" && direction != "redo") return
+        val edit = history.firstOrNull { it.id == id }
+        val result = JSONObject().put("id", id).put("direction", direction)
+        if (edit == null) {
+            result.put("ok", false).put("error", "找不到可撤销的操作")
+        } else {
+            library.replaceAll(if (direction == "undo") edit.before else edit.after)
+            index = -1
+            queue.clear()
+            queuePos = -1
+            result.put("ok", true).put("error", "")
+        }
+        pendingHistory = result
+        publish(withLibrary = true)
+    }
+
+    /** Resolves a source playlist and asks the UI to confirm the import. */
+    private fun beginCollection(arg: String) {
+        val space = arg.indexOf(' ')
+        if (space <= 0) return
+        val source = arg.substring(0, space)
+        val url = arg.substring(space + 1).trim()
+        val reply = NativeResolver.run(source, arrayOf("collection", url))
+        val json = runCatching { JSONObject(reply) }.getOrNull() ?: return
+        if (json.has("error")) {
+            publish(withLibrary = false, error = json.optString("message"))
+            return
+        }
+        val rows = json.optString("rows")
+        if (rows.isBlank()) {
+            publish(withLibrary = false, error = "这个歌单还没有歌曲")
+            return
+        }
+        val tracks = rows.split('\n').mapNotNull { line ->
+            val tab = line.indexOf('\t')
+            if (tab <= 0) null else line.substring(0, tab) to line.substring(tab + 1)
+        }
+        if (tracks.isEmpty()) return
+        Log.d(TAG, "collection $source -> ${tracks.size} tracks")
+        pendingCollection = tracks
+        collectionId += 1
+        collectionSource = source
+        pendingEdit = null
+        deliver?.invoke("{\"collectionPreview\":{\"id\":\"$collectionId\","
+                + "\"source\":" + JSONObject.quote(Sources.nameOf(tracks.first().first))
+                + ",\"count\":" + tracks.size + ",\"play\":false}}")
+    }
+
+    private fun forceImport(arg: String) {
+        val space = arg.indexOf(' ')
+        if (space <= 0) return
+        val source = arg.substring(0, space)
+        val url = arg.substring(space + 1).trim()
+        val reply = NativeResolver.run(source, arrayOf("collection", url))
+        val json = runCatching { JSONObject(reply) }.getOrNull() ?: return
+        if (json.has("error")) {
+            Log.w(TAG, "import-force failed: $reply")
+            return
+        }
+        val tracks = json.optString("rows").split('\n').mapNotNull { line ->
+            val tab = line.indexOf('\t')
+            if (tab <= 0) null else line.substring(0, tab) to line.substring(tab + 1)
+        }
+        if (tracks.isEmpty()) return
+        beginEdit("collection", tracks.size)
+        val name = Sources.nameOf(tracks.first().first)
+        tracks.forEach { (trackUrl, title) -> library.add(Track(trackUrl, title, "", name)) }
+        endEdit()
+        Log.d(TAG, "import-force added ${tracks.size}, library=${library.size}")
+        publish(withLibrary = true)
+    }
+
+    private fun decideCollection(arg: String) {
+        val parts = arg.split(" ")
+        val id = parts.getOrNull(0)?.toIntOrNull() ?: return
+        val choice = parts.getOrNull(1) ?: return
+        val pending = pendingCollection ?: return
+        Log.d(TAG, "collection decision id=$id choice=$choice pending=${pending.size}")
+        if (id != collectionId) return
+        pendingCollection = null
+        if (choice != "accept") return
+        beginEdit("collection", pending.size)
+        val source = Sources.nameOf(pending.first().first)
+        pending.forEach { (url, title) -> library.add(Track(url, title, "", source)) }
+        endEdit()
+        publish(withLibrary = true)
     }
 
     /** Applies the C++ reply: update mpv's filter chain and publish the state. */
@@ -351,19 +495,42 @@ class Session(context: Context, deliver: (String) -> Unit) {
 
     private fun step(direction: Int) {
         if (queue.isEmpty()) return
-        val next = when (repeatMode) {
-            "shuffle" -> queue.indices.random()
-            "one" -> queuePos
-            else -> {
-                var p = queuePos + direction
-                if (p >= queue.size) p = if (repeatMode == "all") 0 else return
-                if (p < 0) p = if (repeatMode == "all") queue.size - 1 else return
-                p
+        if (repeatMode == "one") {
+            playIndex(queue[queuePos.coerceIn(0, queue.lastIndex)], rebuildQueue = false)
+            return
+        }
+        if (repeatMode == "shuffle") {
+            stepShuffled(direction)
+            return
+        }
+        var p = queuePos + direction
+        if (p >= queue.size) p = if (repeatMode == "all") 0 else return
+        if (p < 0) p = if (repeatMode == "all") queue.size - 1 else return
+        queuePos = p
+        playIndex(queue[p], rebuildQueue = false)
+    }
+
+    /** Draws from a shuffled bag so nothing repeats until the queue is exhausted. */
+    private fun stepShuffled(direction: Int) {
+        if (shuffleOrder.size != queue.size) {
+            shuffleOrder = queue.indices.toMutableList().also { it.shuffle() }
+            shufflePos = -1
+        }
+        if (shufflePos < 0) {
+            shufflePos = 0
+        } else if (direction > 0) {
+            if (++shufflePos >= shuffleOrder.size) {
+                shuffleOrder.shuffle()
+                shufflePos = 0
+            }
+        } else {
+            if (--shufflePos < 0) {
+                shuffleOrder.shuffle()
+                shufflePos = shuffleOrder.lastIndex
             }
         }
-        if (next !in queue.indices) return
-        queuePos = next
-        playIndex(queue[next], rebuildQueue = false)
+        queuePos = shuffleOrder[shufflePos]
+        playIndex(queue[queuePos], rebuildQueue = false)
     }
 
     private fun togglePause() {
@@ -434,6 +601,8 @@ class Session(context: Context, deliver: (String) -> Unit) {
             json.put("focusPresets", JSONArray())
         }
 
+        pendingEdit?.let { json.put("libraryEdit", it); pendingEdit = null }
+        pendingHistory?.let { json.put("historyResult", it); pendingHistory = null }
         if (error != null) json.put("error", error)
         deliver?.invoke(json.toString())
         onState?.invoke(title, json.optBoolean("playing"), json.optBoolean("paused"))
