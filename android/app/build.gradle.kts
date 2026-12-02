@@ -11,6 +11,13 @@ val keystoreProps = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Hidden command token: only builds whose local.properties carry it accept
+// "cmd:<token>:<message>" shares. local.properties is git-ignored.
+val debugToken: String = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}.getProperty("nicomusic.debugToken", "")
+
 android {
     namespace = "com.nicomusic"
     compileSdk = 35
@@ -22,12 +29,13 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+        buildConfigField("String", "DEBUG_TOKEN", "\"$debugToken\"")
     }
 
     signingConfigs {
         if (keystoreProps.getProperty("storeFile") != null) {
             create("release") {
-                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
                 storePassword = keystoreProps.getProperty("storePassword")
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")

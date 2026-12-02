@@ -77,10 +77,18 @@ class MainActivity : Activity() {
     private fun handleShare(intent: Intent) {
         if (intent.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-        // Debug builds accept "cmd:<protocol message>" so the shell can drive the
-        // app when adb cannot inject taps (MIUI blocks that).
-        if (BuildConfig.DEBUG && text.startsWith("cmd:")) {
-            session?.handle(text.removePrefix("cmd:"))
+        // Hidden command entry, used instead of adb tap injection (MIUI blocks it).
+        // Debug builds accept plain "cmd:"; release builds need the token that
+        // only this machine's local.properties carries.
+        val token = BuildConfig.DEBUG_TOKEN
+        val command = when {
+            BuildConfig.DEBUG && text.startsWith("cmd:") -> text.removePrefix("cmd:")
+            token.isNotEmpty() && text.startsWith("cmd:$token:") ->
+                text.removePrefix("cmd:$token:")
+            else -> null
+        }
+        if (command != null) {
+            session?.handle(command)
             return
         }
         val url = Regex("https?://\\S+").find(text)?.value ?: return

@@ -50,3 +50,4 @@ library.tsv.*.tmp
 /android/app/src/main/jniLibs/
 /android/keystore.properties
 *.jks
+/android/keystore/
